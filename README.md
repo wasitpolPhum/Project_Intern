@@ -32,3 +32,10 @@ npm run dev
 ```
 
 Open [http://localhost:3000](http://localhost:3000) in your browser.
+
+## Supabase Setup (Project `wfaxkftytkxzxikactzf`)
+
+1. Copy `.env.example` to `.env.local` and fill in `NEXT_PUBLIC_SUPABASE_ANON_KEY` from your Supabase Project Settings → API.
+2. Open Supabase **SQL Editor** and run `supabase/schema.sql` first.
+3. Run `supabase/seed.sql` to populate initial departments, members, tasks, channels, and files.
+4. Restart `npm run dev` — the app will automatically sync with Supabase PostgreSQL & Realtime.

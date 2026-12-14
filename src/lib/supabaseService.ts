@@ -1,0 +1,331 @@
+import { supabase } from "@/lib/supabase";
+import {
+  ActivityLog,
+  Announcement,
+  CalendarEvent,
+  Channel,
+  ChatMessage,
+  Department,
+  Member,
+  NotificationItem,
+  Task,
+  WorkspaceFile,
+} from "@/types/workspace";
+
+export interface SupabaseHydrationPayload {
+  members?: Member[];
+  departments?: Department[];
+  tasks?: Task[];
+  channels?: Channel[];
+  messages?: ChatMessage[];
+  files?: WorkspaceFile[];
+  announcements?: Announcement[];
+  calendarEvents?: CalendarEvent[];
+  notifications?: NotificationItem[];
+  activityLogs?: ActivityLog[];
+}
+
+export async function fetchWorkspaceFromSupabase(): Promise<SupabaseHydrationPayload | null> {
+  if (!supabase) return null;
+
+  try {
+    const [
+      profilesRes,
+      deptsRes,
+      deptMembersRes,
+      tasksRes,
+      assigneesRes,
+      subtasksRes,
+      commentsRes,
+      submissionsRes,
+      revisionsRes,
+      channelsRes,
+      channelMembersRes,
+      messagesRes,
+      filesRes,
+      fileVersionsRes,
+      announcementsRes,
+      annReadsRes,
+      annCommentsRes,
+      eventsRes,
+      notiRes,
+      logsRes,
+    ] = await Promise.all([
+      supabase.from("profiles").select("*"),
+      supabase.from("departments").select("*"),
+      supabase.from("department_members").select("*"),
+      supabase.from("tasks").select("*").order("created_at", { ascending: false }),
+      supabase.from("task_assignees").select("*"),
+      supabase.from("task_subtasks").select("*").order("sort_order", { ascending: true }),
+      supabase.from("task_comments").select("*").order("created_at", { ascending: true }),
+      supabase.from("submissions").select("*").order("version", { ascending: false }),
+      supabase.from("revision_items").select("*"),
+      supabase.from("channels").select("*"),
+      supabase.from("channel_members").select("*"),
+      supabase.from("messages").select("*").order("created_at", { ascending: true }),
+      supabase.from("files").select("*").order("created_at", { ascending: false }),
+      supabase.from("file_versions").select("*").order("version", { ascending: false }),
+      supabase.from("announcements").select("*").order("created_at", { ascending: false }),
+      supabase.from("announcement_reads").select("*"),
+      supabase.from("announcement_comments").select("*"),
+      supabase.from("calendar_events").select("*"),
+      supabase.from("notifications").select("*").order("created_at", { ascending: false }),
+      supabase.from("activity_logs").select("*").order("created_at", { ascending: false }),
+    ]);
+
+    if (tasksRes.error || profilesRes.error || deptsRes.error) {
+      return null;
+    }
+
+    const profiles = profilesRes.data ?? [];
+    const depts = deptsRes.data ?? [];
+    if (profiles.length === 0 || depts.length === 0) {
+      return null;
+    }
+
+    const deptMembers = deptMembersRes.data ?? [];
+    const members: Member[] = profiles.map((p) => ({
+      id: p.id,
+      name: p.name,
+      email: p.email,
+      role: p.role,
+      primaryDepartmentId: p.primary_department_id ?? depts[0].id,
+      departmentIds: deptMembers
+        .filter((dm) => dm.user_id === p.id)
+        .map((dm) => dm.department_id),
+      title: p.title ?? "",
+      initials: p.initials,
+      avatarColor: p.avatar_color ?? "#1E3A8A",
+      isOnline: Boolean(p.is_online),
+    }));
+
+    const departments: Department[] = depts.map((d) => ({
+      id: d.id,
+      name: d.name,
+      shortName: d.short_name,
+      description: d.description ?? "",
+      color: d.color,
+      badgeBg: d.badge_bg,
+      badgeText: d.badge_text,
+      headId: d.head_id ?? members[0]?.id ?? "",
+    }));
+
+    const assignees = assigneesRes.data ?? [];
+    const subtasks = subtasksRes.data ?? [];
+    const comments = commentsRes.data ?? [];
+    const submissions = submissionsRes.data ?? [];
+    const revisions = revisionsRes.data ?? [];
+
+    const tasks: Task[] = (tasksRes.data ?? []).map((t) => ({
+      id: t.id,
+      code: t.code,
+      title: t.title,
+      description: t.description ?? "",
+      departmentId: t.department_id,
+      projectName: t.project_name ?? "General Operations",
+      createdById: t.created_by_id,
+      assigneeIds: assignees.filter((a) => a.task_id === t.id).map((a) => a.user_id),
+      priority: t.priority,
+      status: t.status,
+      startDate: t.start_date,
+      dueDate: t.due_date,
+      sourceMessageId: t.source_message_id ?? undefined,
+      sourceChannelName: t.source_channel_name ?? undefined,
+      isMyDay: Boolean(t.is_my_day),
+      isRecurring: Boolean(t.is_recurring),
+      recurrenceLabel: t.recurrence_label ?? undefined,
+      attachmentCount: t.attachment_count ?? 0,
+      linkCount: t.link_count ?? 0,
+      subtasks: subtasks
+        .filter((s) => s.task_id === t.id)
+        .map((s) => ({ id: s.id, title: s.title, done: Boolean(s.done) })),
+      comments: comments
+        .filter((c) => c.task_id === t.id)
+        .map((c) => ({
+          id: c.id,
+          authorId: c.author_id,
+          content: c.content,
+          createdAt: c.created_at_label,
+        })),
+      submissions: submissions
+        .filter((sub) => sub.task_id === t.id)
+        .map((sub) => ({
+          id: sub.id,
+          version: sub.version,
+          submittedById: sub.submitted_by_id,
+          submittedAt: sub.submitted_at_label,
+          fileName: sub.file_name,
+          notes: sub.notes ?? "",
+          status: sub.status,
+          reviewerId: sub.reviewer_id ?? undefined,
+          reviewComment: sub.review_comment ?? undefined,
+          reviewedAt: sub.reviewed_at_label ?? undefined,
+          revisionItems: revisions
+            .filter((r) => r.submission_id === sub.id)
+            .map((r) => ({
+              id: r.id,
+              label: r.label,
+              resolved: Boolean(r.resolved),
+            })),
+        })),
+    }));
+
+    const chMembers = channelMembersRes.data ?? [];
+    const channels: Channel[] = (channelsRes.data ?? []).map((c) => ({
+      id: c.id,
+      name: c.name,
+      kind: c.kind,
+      departmentId: c.department_id ?? undefined,
+      taskId: c.task_id ?? undefined,
+      description: c.description ?? "",
+      unreadCount: c.unread_count ?? 0,
+      memberIds: chMembers.filter((cm) => cm.channel_id === c.id).map((cm) => cm.user_id),
+    }));
+
+    const messages: ChatMessage[] = (messagesRes.data ?? []).map((m) => ({
+      id: m.id,
+      channelId: m.channel_id,
+      senderId: m.sender_id,
+      content: m.content,
+      timestamp: m.timestamp_label,
+      isPinned: Boolean(m.is_pinned),
+      isSaved: Boolean(m.is_saved),
+      replyToId: m.reply_to_id ?? undefined,
+      linkedTaskId: m.linked_task_id ?? undefined,
+      attachment: m.attachment_json ?? undefined,
+    }));
+
+    const fVersions = fileVersionsRes.data ?? [];
+    const files: WorkspaceFile[] = (filesRes.data ?? []).map((f) => ({
+      id: f.id,
+      name: f.name,
+      folder: f.folder,
+      fileType: f.file_type,
+      size: f.size_label,
+      departmentId: f.department_id,
+      taskId: f.task_id ?? undefined,
+      uploadedById: f.uploaded_by_id,
+      uploadedAt: f.uploaded_at_label,
+      currentVersion: f.current_version,
+      description: f.description ?? "",
+      versions: fVersions
+        .filter((v) => v.file_id === f.id)
+        .map((v) => ({
+          version: v.version,
+          uploadedById: v.uploaded_by_id,
+          uploadedAt: v.uploaded_at_label,
+          note: v.note,
+          size: v.size_label,
+        })),
+    }));
+
+    const annReads = annReadsRes.data ?? [];
+    const annComments = annCommentsRes.data ?? [];
+    const announcements: Announcement[] = (announcementsRes.data ?? []).map((a) => ({
+      id: a.id,
+      category: a.category,
+      title: a.title,
+      content: a.content,
+      authorId: a.author_id,
+      departmentId: a.department_id ?? undefined,
+      createdAt: a.created_at_label,
+      isPinned: Boolean(a.is_pinned),
+      reactions: a.reactions ?? 0,
+      acknowledgedByIds: annReads
+        .filter((r) => r.announcement_id === a.id)
+        .map((r) => r.user_id),
+      comments: annComments
+        .filter((c) => c.announcement_id === a.id)
+        .map((c) => ({
+          id: c.id,
+          authorId: c.author_id,
+          content: c.content,
+          createdAt: c.created_at_label,
+        })),
+    }));
+
+    const calendarEvents: CalendarEvent[] = (eventsRes.data ?? []).map((e) => ({
+      id: e.id,
+      title: e.title,
+      date: e.event_date,
+      time: e.event_time,
+      type: e.event_type,
+      departmentId: e.department_id,
+      taskId: e.task_id ?? undefined,
+    }));
+
+    const notifications: NotificationItem[] = (notiRes.data ?? []).map((n) => ({
+      id: n.id,
+      title: n.title,
+      body: n.body,
+      kind: n.kind,
+      timestamp: n.timestamp_label,
+      read: Boolean(n.read),
+      href: n.href,
+    }));
+
+    const activityLogs: ActivityLog[] = (logsRes.data ?? []).map((l) => ({
+      id: l.id,
+      taskId: l.task_id ?? undefined,
+      actorId: l.actor_id,
+      action: l.action,
+      detail: l.detail ?? undefined,
+      timestamp: l.timestamp_label,
+    }));
+
+    return {
+      members,
+      departments,
+      tasks: tasks.length ? tasks : undefined,
+      channels: channels.length ? channels : undefined,
+      messages: messages.length ? messages : undefined,
+      files: files.length ? files : undefined,
+      announcements: announcements.length ? announcements : undefined,
+      calendarEvents: calendarEvents.length ? calendarEvents : undefined,
+      notifications: notifications.length ? notifications : undefined,
+      activityLogs: activityLogs.length ? activityLogs : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function syncInsert(table: string, row: Record<string, unknown>) {
+  if (!supabase) return;
+  try {
+    await supabase.from(table).insert(row);
+  } catch {
+    // ignore background sync error
+  }
+}
+
+export async function syncUpsert(table: string, row: Record<string, unknown>) {
+  if (!supabase) return;
+  try {
+    await supabase.from(table).upsert(row);
+  } catch {
+    // ignore
+  }
+}
+
+export async function syncUpdate(
+  table: string,
+  match: Record<string, unknown>,
+  patch: Record<string, unknown>
+) {
+  if (!supabase) return;
+  try {
+    await supabase.from(table).update(patch).match(match);
+  } catch {
+    // ignore
+  }
+}
+
+export async function syncDelete(table: string, match: Record<string, unknown>) {
+  if (!supabase) return;
+  try {
+    await supabase.from(table).delete().match(match);
+  } catch {
+    // ignore
+  }
+}

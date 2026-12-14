@@ -1,295 +1,349 @@
+-- ============================================================================
 -- WORKSPACE — Centralized Organization & Task Management Platform
--- Complete Supabase / PostgreSQL Schema + Row Level Security (RLS)
+-- Target Supabase Project: wfaxkftytkxzxikactzf
+-- Run this file FIRST in Supabase SQL Editor, then run supabase/seed.sql
+-- ============================================================================
 
-CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
-
--- 1. Profiles (extends auth.users)
-CREATE TABLE IF NOT EXISTS public.profiles (
-  id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
-  full_name TEXT NOT NULL,
-  email TEXT UNIQUE NOT NULL,
-  avatar_color TEXT DEFAULT '#1E3A8A',
-  title TEXT,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
--- 2. Workspaces & Members
+-- 1. Workspaces
 CREATE TABLE IF NOT EXISTS public.workspaces (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
   slug TEXT UNIQUE NOT NULL,
   plan TEXT NOT NULL DEFAULT 'small-team',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE TABLE IF NOT EXISTS public.workspace_members (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-  workspace_id UUID NOT NULL REFERENCES public.workspaces(id) ON DELETE CASCADE,
-  user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
-  role TEXT NOT NULL CHECK (role IN ('Admin', 'Department Head', 'Manager', 'Member', 'Viewer')),
-  joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  UNIQUE (workspace_id, user_id)
+-- 2. Profiles (supports both pre-seeded org profiles and Supabase Auth users)
+CREATE TABLE IF NOT EXISTS public.profiles (
+  id TEXT PRIMARY KEY,
+  auth_user_id UUID UNIQUE REFERENCES auth.users(id) ON DELETE SET NULL,
+  name TEXT NOT NULL,
+  email TEXT UNIQUE NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('Admin', 'Department Head', 'Manager', 'Member', 'Viewer')) DEFAULT 'Member',
+  primary_department_id TEXT,
+  title TEXT,
+  initials TEXT NOT NULL,
+  avatar_color TEXT NOT NULL DEFAULT '#1E3A8A',
+  is_online BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 3. Departments
+CREATE TABLE IF NOT EXISTS public.workspace_members (
+  workspace_id TEXT NOT NULL REFERENCES public.workspaces(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  role TEXT NOT NULL CHECK (role IN ('Admin', 'Department Head', 'Manager', 'Member', 'Viewer')),
+  joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (workspace_id, user_id)
+);
+
+-- 3. Departments & Members
 CREATE TABLE IF NOT EXISTS public.departments (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-  workspace_id UUID NOT NULL REFERENCES public.workspaces(id) ON DELETE CASCADE,
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL DEFAULT 'ws-main' REFERENCES public.workspaces(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
+  short_name TEXT NOT NULL,
   description TEXT,
   color TEXT NOT NULL DEFAULT '#2563EB',
-  head_user_id UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
+  badge_bg TEXT NOT NULL DEFAULT 'bg-blue-50',
+  badge_text TEXT NOT NULL DEFAULT 'text-blue-700',
+  head_id TEXT REFERENCES public.profiles(id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE TABLE IF NOT EXISTS public.department_members (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-  department_id UUID NOT NULL REFERENCES public.departments(id) ON DELETE CASCADE,
-  user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  department_id TEXT NOT NULL REFERENCES public.departments(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
   is_primary BOOLEAN NOT NULL DEFAULT TRUE,
-  joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  UNIQUE (department_id, user_id)
+  PRIMARY KEY (department_id, user_id)
 );
 
--- 4. Tasks, Subtasks (Checklist), Assignees & Comments
+-- 4. Tasks, Subtasks (Checklist), Comments, Submissions & Revision Items
 CREATE TABLE IF NOT EXISTS public.tasks (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id TEXT PRIMARY KEY,
   code TEXT NOT NULL,
-  workspace_id UUID NOT NULL REFERENCES public.workspaces(id) ON DELETE CASCADE,
-  department_id UUID NOT NULL REFERENCES public.departments(id) ON DELETE CASCADE,
-  project_name TEXT,
+  workspace_id TEXT NOT NULL DEFAULT 'ws-main' REFERENCES public.workspaces(id) ON DELETE CASCADE,
+  department_id TEXT NOT NULL REFERENCES public.departments(id) ON DELETE CASCADE,
+  project_name TEXT NOT NULL DEFAULT 'General Operations',
   title TEXT NOT NULL,
-  description TEXT,
+  description TEXT NOT NULL DEFAULT '',
   priority TEXT NOT NULL CHECK (priority IN ('High', 'Medium', 'Low')) DEFAULT 'Medium',
   status TEXT NOT NULL CHECK (status IN ('To Do', 'In Progress', 'Pending Review', 'Revision Required', 'Completed', 'On Hold')) DEFAULT 'To Do',
-  start_date DATE,
-  due_date DATE,
-  created_by UUID NOT NULL REFERENCES public.profiles(id),
-  source_message_id UUID,
+  start_date TEXT NOT NULL,
+  due_date TEXT NOT NULL,
+  created_by_id TEXT NOT NULL REFERENCES public.profiles(id),
+  source_message_id TEXT,
+  source_channel_name TEXT,
+  is_my_day BOOLEAN NOT NULL DEFAULT FALSE,
   is_recurring BOOLEAN NOT NULL DEFAULT FALSE,
-  recurrence_rule TEXT,
+  recurrence_label TEXT,
+  attachment_count INT NOT NULL DEFAULT 0,
+  link_count INT NOT NULL DEFAULT 0,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE TABLE IF NOT EXISTS public.task_assignees (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-  task_id UUID NOT NULL REFERENCES public.tasks(id) ON DELETE CASCADE,
-  user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
-  role TEXT NOT NULL CHECK (role IN ('assignee', 'collaborator')) DEFAULT 'assignee',
-  UNIQUE (task_id, user_id)
+  task_id TEXT NOT NULL REFERENCES public.tasks(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  PRIMARY KEY (task_id, user_id)
 );
 
 CREATE TABLE IF NOT EXISTS public.task_subtasks (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-  task_id UUID NOT NULL REFERENCES public.tasks(id) ON DELETE CASCADE,
+  id TEXT PRIMARY KEY,
+  task_id TEXT NOT NULL REFERENCES public.tasks(id) ON DELETE CASCADE,
   title TEXT NOT NULL,
-  is_done BOOLEAN NOT NULL DEFAULT FALSE,
-  sort_order INT NOT NULL DEFAULT 0,
-  completed_by UUID REFERENCES public.profiles(id),
-  completed_at TIMESTAMPTZ
+  done BOOLEAN NOT NULL DEFAULT FALSE,
+  sort_order INT NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS public.task_comments (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-  task_id UUID NOT NULL REFERENCES public.tasks(id) ON DELETE CASCADE,
-  author_id UUID NOT NULL REFERENCES public.profiles(id),
+  id TEXT PRIMARY KEY,
+  task_id TEXT NOT NULL REFERENCES public.tasks(id) ON DELETE CASCADE,
+  author_id TEXT NOT NULL REFERENCES public.profiles(id),
   content TEXT NOT NULL,
+  created_at_label TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 5. Submissions, Approvals & Revision Checklists
 CREATE TABLE IF NOT EXISTS public.submissions (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-  task_id UUID NOT NULL REFERENCES public.tasks(id) ON DELETE CASCADE,
+  id TEXT PRIMARY KEY,
+  task_id TEXT NOT NULL REFERENCES public.tasks(id) ON DELETE CASCADE,
   version INT NOT NULL,
-  submitted_by UUID NOT NULL REFERENCES public.profiles(id),
+  submitted_by_id TEXT NOT NULL REFERENCES public.profiles(id),
+  submitted_at_label TEXT NOT NULL,
   file_name TEXT NOT NULL,
-  file_url TEXT,
-  notes TEXT,
+  notes TEXT NOT NULL DEFAULT '',
   status TEXT NOT NULL CHECK (status IN ('Pending Review', 'Approved', 'Revision Required')) DEFAULT 'Pending Review',
+  reviewer_id TEXT REFERENCES public.profiles(id),
+  review_comment TEXT,
+  reviewed_at_label TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-CREATE TABLE IF NOT EXISTS public.approvals (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-  submission_id UUID NOT NULL REFERENCES public.submissions(id) ON DELETE CASCADE,
-  reviewer_id UUID NOT NULL REFERENCES public.profiles(id),
-  decision TEXT NOT NULL CHECK (decision IN ('Approved', 'Revision Required')),
-  comment TEXT,
-  reviewed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE TABLE IF NOT EXISTS public.revision_items (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-  approval_id UUID NOT NULL REFERENCES public.approvals(id) ON DELETE CASCADE,
-  task_id UUID NOT NULL REFERENCES public.tasks(id) ON DELETE CASCADE,
+  id TEXT PRIMARY KEY,
+  submission_id TEXT NOT NULL REFERENCES public.submissions(id) ON DELETE CASCADE,
   label TEXT NOT NULL,
-  is_resolved BOOLEAN NOT NULL DEFAULT FALSE
+  resolved BOOLEAN NOT NULL DEFAULT FALSE
 );
 
--- 6. Communication Hub (Permanent Org/Dept Channels, DMs, Task Discussions)
+-- 5. Communication Hub (Permanent Org/Dept Channels, DMs, Task Discussions)
 CREATE TABLE IF NOT EXISTS public.channels (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-  workspace_id UUID NOT NULL REFERENCES public.workspaces(id) ON DELETE CASCADE,
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL DEFAULT 'ws-main' REFERENCES public.workspaces(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
   kind TEXT NOT NULL CHECK (kind IN ('organization', 'department', 'dm', 'task')),
-  department_id UUID REFERENCES public.departments(id) ON DELETE SET NULL,
-  task_id UUID REFERENCES public.tasks(id) ON DELETE CASCADE,
-  description TEXT,
+  department_id TEXT REFERENCES public.departments(id) ON DELETE SET NULL,
+  task_id TEXT REFERENCES public.tasks(id) ON DELETE CASCADE,
+  description TEXT NOT NULL DEFAULT '',
+  unread_count INT NOT NULL DEFAULT 0,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE TABLE IF NOT EXISTS public.channel_members (
-  channel_id UUID NOT NULL REFERENCES public.channels(id) ON DELETE CASCADE,
-  user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  channel_id TEXT NOT NULL REFERENCES public.channels(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
   PRIMARY KEY (channel_id, user_id)
 );
 
 CREATE TABLE IF NOT EXISTS public.messages (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-  channel_id UUID NOT NULL REFERENCES public.channels(id) ON DELETE CASCADE,
-  sender_id UUID NOT NULL REFERENCES public.profiles(id),
+  id TEXT PRIMARY KEY,
+  channel_id TEXT NOT NULL REFERENCES public.channels(id) ON DELETE CASCADE,
+  sender_id TEXT NOT NULL REFERENCES public.profiles(id),
   content TEXT NOT NULL,
-  parent_message_id UUID REFERENCES public.messages(id) ON DELETE SET NULL,
+  timestamp_label TEXT NOT NULL,
   is_pinned BOOLEAN NOT NULL DEFAULT FALSE,
-  edited_at TIMESTAMPTZ,
+  is_saved BOOLEAN NOT NULL DEFAULT FALSE,
+  reply_to_id TEXT,
+  linked_task_id TEXT,
+  attachment_json JSONB,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE TABLE IF NOT EXISTS public.message_task_links (
-  message_id UUID NOT NULL REFERENCES public.messages(id) ON DELETE CASCADE,
-  task_id UUID NOT NULL REFERENCES public.tasks(id) ON DELETE CASCADE,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  PRIMARY KEY (message_id, task_id)
-);
-
--- 7. Central File Library & Versions
+-- 6. Central File Library & Versions
 CREATE TABLE IF NOT EXISTS public.files (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-  workspace_id UUID NOT NULL REFERENCES public.workspaces(id) ON DELETE CASCADE,
-  folder TEXT NOT NULL,
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL DEFAULT 'ws-main' REFERENCES public.workspaces(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
+  folder TEXT NOT NULL,
   file_type TEXT NOT NULL,
   size_label TEXT NOT NULL,
-  department_id UUID REFERENCES public.departments(id) ON DELETE SET NULL,
-  task_id UUID REFERENCES public.tasks(id) ON DELETE SET NULL,
-  uploaded_by UUID NOT NULL REFERENCES public.profiles(id),
+  department_id TEXT REFERENCES public.departments(id) ON DELETE SET NULL,
+  task_id TEXT REFERENCES public.tasks(id) ON DELETE SET NULL,
+  uploaded_by_id TEXT NOT NULL REFERENCES public.profiles(id),
+  uploaded_at_label TEXT NOT NULL,
   current_version INT NOT NULL DEFAULT 1,
-  storage_path TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE TABLE IF NOT EXISTS public.file_versions (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-  file_id UUID NOT NULL REFERENCES public.files(id) ON DELETE CASCADE,
+  id TEXT PRIMARY KEY,
+  file_id TEXT NOT NULL REFERENCES public.files(id) ON DELETE CASCADE,
   version INT NOT NULL,
-  uploaded_by UUID NOT NULL REFERENCES public.profiles(id),
-  change_note TEXT,
-  storage_path TEXT NOT NULL,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  uploaded_by_id TEXT NOT NULL REFERENCES public.profiles(id),
+  uploaded_at_label TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  size_label TEXT NOT NULL
 );
 
--- 8. Announcements & Read Acknowledgements
+-- 7. Announcements & Read Acknowledgements
 CREATE TABLE IF NOT EXISTS public.announcements (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-  workspace_id UUID NOT NULL REFERENCES public.workspaces(id) ON DELETE CASCADE,
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL DEFAULT 'ws-main' REFERENCES public.workspaces(id) ON DELETE CASCADE,
   category TEXT NOT NULL,
   title TEXT NOT NULL,
   content TEXT NOT NULL,
-  author_id UUID NOT NULL REFERENCES public.profiles(id),
-  department_id UUID REFERENCES public.departments(id) ON DELETE SET NULL,
+  author_id TEXT NOT NULL REFERENCES public.profiles(id),
+  department_id TEXT REFERENCES public.departments(id) ON DELETE SET NULL,
+  created_at_label TEXT NOT NULL,
   is_pinned BOOLEAN NOT NULL DEFAULT FALSE,
+  reactions INT NOT NULL DEFAULT 0,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE TABLE IF NOT EXISTS public.announcement_reads (
-  announcement_id UUID NOT NULL REFERENCES public.announcements(id) ON DELETE CASCADE,
-  user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  announcement_id TEXT NOT NULL REFERENCES public.announcements(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
   acknowledged_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   PRIMARY KEY (announcement_id, user_id)
 );
 
--- 9. Calendar, Knowledge Base, Project Archives, Notifications & Activity Logs
+CREATE TABLE IF NOT EXISTS public.announcement_comments (
+  id TEXT PRIMARY KEY,
+  announcement_id TEXT NOT NULL REFERENCES public.announcements(id) ON DELETE CASCADE,
+  author_id TEXT NOT NULL REFERENCES public.profiles(id),
+  content TEXT NOT NULL,
+  created_at_label TEXT NOT NULL
+);
+
+-- 8. Calendar, Knowledge Base, Project Archives, Notifications & Activity Logs
 CREATE TABLE IF NOT EXISTS public.calendar_events (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-  workspace_id UUID NOT NULL REFERENCES public.workspaces(id) ON DELETE CASCADE,
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL DEFAULT 'ws-main' REFERENCES public.workspaces(id) ON DELETE CASCADE,
   title TEXT NOT NULL,
-  event_date DATE NOT NULL,
-  event_time TEXT,
+  event_date TEXT NOT NULL,
+  event_time TEXT NOT NULL,
   event_type TEXT NOT NULL CHECK (event_type IN ('deadline', 'meeting', 'event')),
-  department_id UUID REFERENCES public.departments(id) ON DELETE SET NULL,
-  task_id UUID REFERENCES public.tasks(id) ON DELETE SET NULL
+  department_id TEXT REFERENCES public.departments(id) ON DELETE SET NULL,
+  task_id TEXT REFERENCES public.tasks(id) ON DELETE SET NULL
 );
 
 CREATE TABLE IF NOT EXISTS public.knowledge_documents (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-  workspace_id UUID NOT NULL REFERENCES public.workspaces(id) ON DELETE CASCADE,
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL DEFAULT 'ws-main' REFERENCES public.workspaces(id) ON DELETE CASCADE,
   title TEXT NOT NULL,
   category TEXT NOT NULL,
-  department_id UUID REFERENCES public.departments(id) ON DELETE SET NULL,
-  content TEXT NOT NULL,
-  author_id UUID NOT NULL REFERENCES public.profiles(id),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  department_id TEXT REFERENCES public.departments(id) ON DELETE SET NULL,
+  author_id TEXT NOT NULL REFERENCES public.profiles(id),
+  updated_at_label TEXT NOT NULL,
+  read_time TEXT NOT NULL,
+  summary TEXT NOT NULL,
+  sections_json JSONB NOT NULL DEFAULT '[]'::jsonb
 );
 
 CREATE TABLE IF NOT EXISTS public.project_archives (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-  workspace_id UUID NOT NULL REFERENCES public.workspaces(id) ON DELETE CASCADE,
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL DEFAULT 'ws-main' REFERENCES public.workspaces(id) ON DELETE CASCADE,
   project_name TEXT NOT NULL,
-  department_id UUID REFERENCES public.departments(id) ON DELETE SET NULL,
-  summary TEXT NOT NULL,
-  start_date DATE,
-  completed_date DATE,
+  department_id TEXT REFERENCES public.departments(id) ON DELETE SET NULL,
+  start_date TEXT NOT NULL,
+  completed_date TEXT NOT NULL,
+  lead_id TEXT NOT NULL REFERENCES public.profiles(id),
+  member_ids TEXT[] NOT NULL DEFAULT '{}',
   total_tasks INT NOT NULL DEFAULT 0,
-  archived_by UUID NOT NULL REFERENCES public.profiles(id),
-  archived_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  completed_tasks INT NOT NULL DEFAULT 0,
+  summary TEXT NOT NULL,
+  key_decisions TEXT[] NOT NULL DEFAULT '{}',
+  deliverables TEXT[] NOT NULL DEFAULT '{}',
+  chat_highlights TEXT[] NOT NULL DEFAULT '{}'
 );
 
 CREATE TABLE IF NOT EXISTS public.notifications (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-  user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  id TEXT PRIMARY KEY,
+  user_id TEXT REFERENCES public.profiles(id) ON DELETE CASCADE,
   title TEXT NOT NULL,
   body TEXT NOT NULL,
   kind TEXT NOT NULL,
-  target_path TEXT,
-  is_read BOOLEAN NOT NULL DEFAULT FALSE,
+  timestamp_label TEXT NOT NULL,
+  read BOOLEAN NOT NULL DEFAULT FALSE,
+  href TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE TABLE IF NOT EXISTS public.activity_logs (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-  workspace_id UUID NOT NULL REFERENCES public.workspaces(id) ON DELETE CASCADE,
-  task_id UUID REFERENCES public.tasks(id) ON DELETE CASCADE,
-  actor_id UUID NOT NULL REFERENCES public.profiles(id),
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL DEFAULT 'ws-main' REFERENCES public.workspaces(id) ON DELETE CASCADE,
+  task_id TEXT REFERENCES public.tasks(id) ON DELETE CASCADE,
+  actor_id TEXT NOT NULL REFERENCES public.profiles(id),
   action TEXT NOT NULL,
-  previous_value TEXT,
-  new_value TEXT,
+  detail TEXT,
+  timestamp_label TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- Row Level Security (RLS) Baseline
+-- Indexes for fast Global Search & filtering
+CREATE INDEX IF NOT EXISTS idx_tasks_dept ON public.tasks(department_id);
+CREATE INDEX IF NOT EXISTS idx_tasks_status ON public.tasks(status);
+CREATE INDEX IF NOT EXISTS idx_messages_channel ON public.messages(channel_id);
+CREATE INDEX IF NOT EXISTS idx_files_dept ON public.files(department_id);
+CREATE INDEX IF NOT EXISTS idx_activity_logs_task ON public.activity_logs(task_id);
+
+-- Storage Bucket for Workspace Files
+INSERT INTO storage.buckets (id, name, public)
+VALUES ('workspace-files', 'workspace-files', FALSE)
+ON CONFLICT (id) DO NOTHING;
+
+-- Enable Row Level Security (RLS)
+ALTER TABLE public.workspaces ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.departments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.task_subtasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.task_comments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.submissions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.revision_items ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.channels ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.files ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.announcements ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.calendar_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.knowledge_documents ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.project_archives ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.notifications ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.activity_logs ENABLE ROW LEVEL SECURITY;
 
--- Example Policy: Workspace members can view workspace tasks they belong to
-CREATE POLICY "Workspace members can read tasks" ON public.tasks
-  FOR SELECT USING (
-    EXISTS (
-      SELECT 1 FROM public.workspace_members wm
-      WHERE wm.workspace_id = tasks.workspace_id AND wm.user_id = auth.uid()
-    )
-  );
+-- Permissive Demo Policies (Replace with auth.uid() checks when enabling Supabase Auth login)
+DO $$
+DECLARE
+  tbl TEXT;
+BEGIN
+  FOREACH tbl IN ARRAY ARRAY[
+    'workspaces', 'profiles', 'departments', 'tasks', 'task_subtasks',
+    'task_comments', 'submissions', 'revision_items', 'channels', 'messages',
+    'files', 'announcements', 'calendar_events', 'knowledge_documents',
+    'project_archives', 'notifications', 'activity_logs'
+  ]
+  LOOP
+    EXECUTE format('DROP POLICY IF EXISTS "Allow workspace access" ON public.%I;', tbl);
+    EXECUTE format('CREATE POLICY "Allow workspace access" ON public.%I FOR ALL USING (true) WITH CHECK (true);', tbl);
+  END LOOP;
+END $$;
 
-CREATE POLICY "Managers and heads can create tasks" ON public.tasks
-  FOR INSERT WITH CHECK (
-    EXISTS (
-      SELECT 1 FROM public.workspace_members wm
-      WHERE wm.workspace_id = tasks.workspace_id
-        AND wm.user_id = auth.uid()
-        AND wm.role IN ('Admin', 'Department Head', 'Manager', 'Member')
-    )
-  );
+-- Enable Realtime on collaborative tables
+DO $$
+DECLARE
+  rt_tbl TEXT;
+BEGIN
+  FOREACH rt_tbl IN ARRAY ARRAY[
+    'tasks', 'task_subtasks', 'task_comments', 'submissions',
+    'messages', 'announcements', 'notifications', 'activity_logs'
+  ]
+  LOOP
+    BEGIN
+      EXECUTE format('ALTER PUBLICATION supabase_realtime ADD TABLE public.%I;', rt_tbl);
+    EXCEPTION WHEN duplicate_object THEN
+      NULL;
+    END;
+  END LOOP;
+END $$;

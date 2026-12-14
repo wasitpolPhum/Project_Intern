@@ -15,6 +15,13 @@ import {
   SEED_PROJECT_ARCHIVES,
   SEED_TASKS,
 } from "@/data/seed";
+import { isSupabaseConfigured, supabase } from "@/lib/supabase";
+import {
+  fetchWorkspaceFromSupabase,
+  syncDelete,
+  syncInsert,
+  syncUpdate,
+} from "@/lib/supabaseService";
 import {
   ActivityLog,
   Announcement,
@@ -68,6 +75,7 @@ interface NewTaskInput {
 interface WorkspaceContextValue extends WorkspaceState {
   currentUser: Member;
   isHydrated: boolean;
+  supabaseStatus: "local" | "connected" | "unseeded";
   setCurrentUser: (userId: string) => void;
   updateMemberRole: (userId: string, role: Role) => void;
   addDepartment: (name: string, shortName: string, description: string, headId: string) => void;
@@ -158,6 +166,9 @@ const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
 export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<WorkspaceState>(getInitialState);
   const [isHydrated, setIsHydrated] = useState(false);
+  const [supabaseStatus, setSupabaseStatus] = useState<
+    "local" | "connected" | "unseeded"
+  >("local");
 
   useEffect(() => {
     try {
@@ -174,6 +185,60 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setIsHydrated(true);
     }
+  }, []);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) return;
+    let active = true;
+
+    const hydrateRemote = async () => {
+      const remote = await fetchWorkspaceFromSupabase();
+      if (!active) return;
+      if (remote) {
+        setSupabaseStatus("connected");
+        setState((prev) => ({
+          ...prev,
+          ...(remote.members ? { members: remote.members } : {}),
+          ...(remote.departments ? { departments: remote.departments } : {}),
+          ...(remote.tasks ? { tasks: remote.tasks } : {}),
+          ...(remote.channels ? { channels: remote.channels } : {}),
+          ...(remote.messages ? { messages: remote.messages } : {}),
+          ...(remote.files ? { files: remote.files } : {}),
+          ...(remote.announcements ? { announcements: remote.announcements } : {}),
+          ...(remote.calendarEvents ? { calendarEvents: remote.calendarEvents } : {}),
+          ...(remote.notifications ? { notifications: remote.notifications } : {}),
+          ...(remote.activityLogs ? { activityLogs: remote.activityLogs } : {}),
+        }));
+      } else {
+        setSupabaseStatus("unseeded");
+      }
+    };
+
+    hydrateRemote();
+
+    const channel = supabase
+      .channel("workspace-realtime")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "tasks" },
+        () => hydrateRemote()
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "messages" },
+        () => hydrateRemote()
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "announcements" },
+        () => hydrateRemote()
+      )
+      .subscribe();
+
+    return () => {
+      active = false;
+      supabase?.removeChannel(channel);
+    };
   }, []);
 
   useEffect(() => {
@@ -335,10 +400,59 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         : prev.messages,
     }));
 
+    void syncInsert("tasks", {
+      id: newTask.id,
+      code: newTask.code,
+      workspace_id: "ws-main",
+      department_id: newTask.departmentId,
+      project_name: newTask.projectName,
+      title: newTask.title,
+      description: newTask.description,
+      priority: newTask.priority,
+      status: newTask.status,
+      start_date: newTask.startDate,
+      due_date: newTask.dueDate,
+      created_by_id: newTask.createdById,
+      source_message_id: newTask.sourceMessageId ?? null,
+      source_channel_name: newTask.sourceChannelName ?? null,
+      is_my_day: Boolean(newTask.isMyDay),
+    });
+    newTask.assigneeIds.forEach((uid) => {
+      void syncInsert("task_assignees", { task_id: newTask.id, user_id: uid });
+    });
+    newTask.subtasks.forEach((st, idx) => {
+      void syncInsert("task_subtasks", {
+        id: st.id,
+        task_id: newTask.id,
+        title: st.title,
+        done: st.done,
+        sort_order: idx + 1,
+      });
+    });
+    void syncInsert("channels", {
+      id: taskChannel.id,
+      workspace_id: "ws-main",
+      name: taskChannel.name,
+      kind: taskChannel.kind,
+      department_id: taskChannel.departmentId,
+      task_id: taskChannel.taskId,
+      description: taskChannel.description,
+    });
+    void syncInsert("activity_logs", {
+      id: newLog.id,
+      workspace_id: "ws-main",
+      task_id: newLog.taskId,
+      actor_id: newLog.actorId,
+      action: newLog.action,
+      detail: newLog.detail,
+      timestamp_label: newLog.timestamp,
+    });
+
     return newTask;
   };
 
   const updateTaskStatus = (taskId: string, status: TaskStatus) => {
+    void syncUpdate("tasks", { id: taskId }, { status });
     setState((prev) => {
       const target = prev.tasks.find((t) => t.id === taskId);
       if (!target || target.status === status) return prev;
@@ -361,6 +475,12 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   };
 
   const toggleSubtask = (taskId: string, subtaskId: string) => {
+    const curSub = state.tasks
+      .find((t) => t.id === taskId)
+      ?.subtasks.find((s) => s.id === subtaskId);
+    if (curSub) {
+      void syncUpdate("task_subtasks", { id: subtaskId }, { done: !curSub.done });
+    }
     setState((prev) => {
       const target = prev.tasks.find((t) => t.id === taskId);
       if (!target) return prev;
@@ -676,6 +796,15 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       ...prev,
       messages: [...prev.messages, msg],
     }));
+    void syncInsert("messages", {
+      id: msg.id,
+      channel_id: msg.channelId,
+      sender_id: msg.senderId,
+      content: msg.content,
+      timestamp_label: msg.timestamp,
+      reply_to_id: msg.replyToId ?? null,
+      attachment_json: msg.attachment ?? null,
+    });
   };
 
   const togglePinMessage = (messageId: string) => {
@@ -739,9 +868,34 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         ...prev.notifications,
       ],
     }));
+    void syncInsert("announcements", {
+      id: newAnn.id,
+      workspace_id: "ws-main",
+      category: newAnn.category,
+      title: newAnn.title,
+      content: newAnn.content,
+      author_id: newAnn.authorId,
+      created_at_label: newAnn.createdAt,
+      is_pinned: newAnn.isPinned,
+      reactions: newAnn.reactions,
+    });
   };
 
   const toggleAcknowledgeAnnouncement = (announcementId: string) => {
+    const existing = state.announcements
+      .find((a) => a.id === announcementId)
+      ?.acknowledgedByIds.includes(state.currentUserId);
+    if (existing) {
+      void syncDelete("announcement_reads", {
+        announcement_id: announcementId,
+        user_id: state.currentUserId,
+      });
+    } else {
+      void syncInsert("announcement_reads", {
+        announcement_id: announcementId,
+        user_id: state.currentUserId,
+      });
+    }
     setState((prev) => ({
       ...prev,
       announcements: prev.announcements.map((a) => {
@@ -948,6 +1102,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         ...state,
         currentUser,
         isHydrated,
+        supabaseStatus,
         setCurrentUser,
         updateMemberRole,
         addDepartment,

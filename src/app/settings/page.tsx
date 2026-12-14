@@ -17,8 +17,14 @@ const ROLE_MATRIX = [
 ];
 
 export default function SettingsPage() {
-  const { members, departments, currentUser, updateMemberRole, resetDemoData } =
-    useWorkspace();
+  const {
+    members,
+    departments,
+    currentUser,
+    supabaseStatus,
+    updateMemberRole,
+    resetDemoData,
+  } = useWorkspace();
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
@@ -56,20 +62,24 @@ export default function SettingsPage() {
                 Database & Supabase Architecture
               </h2>
               <p className="text-xs text-slate-500">
-                Schema SQL พร้อมใช้งานใน <code>supabase/schema.sql</code> (ครบ 22 ตาราง + RLS Policies)
+                รัน <code>supabase/schema.sql</code> แล้วตามด้วย <code>supabase/seed.sql</code> ในโปรเจกต์ <code>wfaxkftytkxzxikactzf</code>
               </p>
             </div>
           </div>
           <span
             className={`rounded-full px-3 py-1 text-xs font-bold ${
-              isSupabaseConfigured
+              supabaseStatus === "connected"
                 ? "bg-emerald-50 text-emerald-700"
+                : isSupabaseConfigured
+                ? "bg-amber-50 text-amber-700"
                 : "bg-blue-50 text-blue-700"
             }`}
           >
-            {isSupabaseConfigured
-              ? "Connected to Supabase"
-              : "Interactive Local Mode (พร้อมเชื่อม Supabase)"}
+            {supabaseStatus === "connected"
+              ? "Connected & Synced to Supabase"
+              : isSupabaseConfigured
+              ? "Env Ready (รอ Run schema.sql + seed.sql)"
+              : "Interactive Local Mode (รอตั้งค่า .env.local)"}
           </span>
         </div>
       </div>
