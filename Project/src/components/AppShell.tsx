@@ -11,11 +11,11 @@ import {
   Calendar,
   CheckCheck,
   CheckSquare,
-  ChevronDown,
   Database,
   FolderOpen,
   KanbanSquare,
   LayoutDashboard,
+  LogOut,
   Megaphone,
   Menu,
   MessageSquare,
@@ -36,12 +36,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const {
     currentUser,
     members,
+    departments,
     channels,
     tasks,
     notifications,
     supabaseStatus,
     lastSyncedAt,
-    setCurrentUser,
+    signOutSupabase,
     markNotificationRead,
     markAllNotificationsRead,
   } = useWorkspace();
@@ -51,7 +52,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [createOpen, setCreateOpen] = useState(false);
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
   const [notiOpen, setNotiOpen] = useState(false);
-  const [userSwitchOpen, setUserSwitchOpen] = useState(false);
 
   const unreadChatCount = channels.reduce((sum, ch) => sum + ch.unreadCount, 0);
   const unreadNotiCount = notifications.filter((n) => !n.read).length;
@@ -156,7 +156,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             My Organization · Small Team
           </p>
           <p className="text-[11px] text-slate-500">
-            {members.length} Members · 5 Departments
+            {members.length} Members · {departments.length} Departments
           </p>
         </div>
 
@@ -231,12 +231,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         ))}
       </nav>
 
-      {/* Current User Switcher */}
-      <div className="relative border-t border-slate-100 p-3">
-        <button
-          onClick={() => setUserSwitchOpen((v) => !v)}
-          className="flex w-full items-center justify-between rounded-xl border border-slate-200/80 bg-slate-50 px-3 py-2 text-left transition hover:bg-slate-100"
-        >
+      {/* Real Logged-in User Footer */}
+      <div className="border-t border-slate-100 p-3">
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50 px-3 py-2.5">
           <div className="flex min-w-0 items-center gap-2.5">
             <span
               className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
@@ -249,49 +246,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 {currentUser.name}
               </p>
               <p className="truncate text-[10px] font-medium text-slate-500">
-                {currentUser.role} · สลับบัญชีทดสอบ
+                {currentUser.role} · {currentUser.email}
               </p>
             </div>
           </div>
-          <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" />
-        </button>
-
-        {userSwitchOpen && (
-          <div className="absolute bottom-16 left-3 right-3 z-40 rounded-xl border border-slate-200 bg-white p-2 shadow-xl">
-            <p className="px-2 py-1 text-[10px] font-bold uppercase text-slate-400">
-              สลับผู้ใช้งาน (ทดสอบสิทธิ์และมุมมอง)
-            </p>
-            <div className="max-h-56 space-y-1 overflow-y-auto">
-              {members.map((m) => (
-                <button
-                  key={m.id}
-                  onClick={() => {
-                    setCurrentUser(m.id);
-                    setUserSwitchOpen(false);
-                  }}
-                  className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs ${
-                    m.id === currentUser.id
-                      ? "bg-blue-50 font-semibold text-blue-700"
-                      : "text-slate-700 hover:bg-slate-50"
-                  }`}
-                >
-                  <span
-                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white"
-                    style={{ backgroundColor: m.avatarColor }}
-                  >
-                    {m.initials}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate">{m.name}</p>
-                    <p className="truncate text-[10px] text-slate-400">
-                      {m.role} · {m.title}
-                    </p>
-                  </div>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
+          <button
+            onClick={() => void signOutSupabase()}
+            title="ออกจากระบบ"
+            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
+          >
+            <LogOut className="h-4 w-4" />
+          </button>
+        </div>
       </div>
     </div>
   );

@@ -243,6 +243,11 @@ export default function DashboardPage() {
                 จัดการบน Task Board →
               </Link>
             </div>
+            {needsAttention.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-200 py-8 text-center text-xs text-slate-400">
+                ยังไม่มีงานที่รอตรวจสอบหรือส่งกลับแก้ไข
+              </div>
+            ) : (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {needsAttention.map((t) => {
                 const st = getStatusStyle(t.status);
@@ -280,6 +285,7 @@ export default function DashboardPage() {
                 );
               })}
             </div>
+            )}
           </div>
         </div>
 
@@ -300,7 +306,12 @@ export default function DashboardPage() {
               </Link>
             </div>
             <div className="space-y-3">
-              {announcements.slice(0, 2).map((ann) => {
+              {announcements.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-slate-200 py-6 text-center text-xs text-slate-400">
+                  ยังไม่มีประกาศในองค์กร
+                </p>
+              ) : (
+                announcements.slice(0, 2).map((ann) => {
                 const ack = ann.acknowledgedByIds.includes(currentUser.id);
                 return (
                   <div
@@ -338,7 +349,7 @@ export default function DashboardPage() {
                     </div>
                   </div>
                 );
-              })}
+              }))}
             </div>
           </div>
 
@@ -395,25 +406,31 @@ export default function DashboardPage() {
               กิจกรรมล่าสุด (Organization History)
             </h2>
             <div className="space-y-3">
-              {activityLogs.slice(0, 5).map((log) => {
-                const actor = members.find((m) => m.id === log.actorId);
-                return (
-                  <div key={log.id} className="flex items-start gap-2.5">
-                    <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-blue-600" />
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs font-semibold text-slate-800">
-                        {actor?.name} · {log.action}
-                      </p>
-                      {log.detail && (
-                        <p className="truncate text-[11px] text-slate-500">
-                          {log.detail}
+              {activityLogs.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-slate-200 py-6 text-center text-xs text-slate-400">
+                  ยังไม่มีประวัติกิจกรรมในระบบ
+                </p>
+              ) : (
+                activityLogs.slice(0, 5).map((log) => {
+                  const actor = members.find((m) => m.id === log.actorId);
+                  return (
+                    <div key={log.id} className="flex items-start gap-2.5">
+                      <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-blue-600" />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-semibold text-slate-800">
+                          {actor?.name} · {log.action}
                         </p>
-                      )}
-                      <p className="text-[10px] text-slate-400">{log.timestamp}</p>
+                        {log.detail && (
+                          <p className="truncate text-[11px] text-slate-500">
+                            {log.detail}
+                          </p>
+                        )}
+                        <p className="text-[10px] text-slate-400">{log.timestamp}</p>
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })
+              )}
             </div>
           </div>
         </div>

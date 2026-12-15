@@ -320,13 +320,25 @@ ALTER TABLE public.project_archives ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.notifications ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.activity_logs ENABLE ROW LEVEL SECURITY;
 
--- Permissive Demo Policies (Replace with auth.uid() checks when enabling Supabase Auth login)
+-- Authenticated RLS Policies (Public read-only on workspaces/departments for Sign Up screen)
+DROP POLICY IF EXISTS "Allow workspace access" ON public.workspaces;
+CREATE POLICY "Workspaces readable by all" ON public.workspaces
+  FOR SELECT TO anon, authenticated USING (true);
+CREATE POLICY "Workspaces writable by authenticated" ON public.workspaces
+  FOR ALL TO authenticated USING ((select auth.uid()) IS NOT NULL) WITH CHECK ((select auth.uid()) IS NOT NULL);
+
+DROP POLICY IF EXISTS "Allow workspace access" ON public.departments;
+CREATE POLICY "Departments readable by all" ON public.departments
+  FOR SELECT TO anon, authenticated USING (true);
+CREATE POLICY "Departments writable by authenticated" ON public.departments
+  FOR ALL TO authenticated USING ((select auth.uid()) IS NOT NULL) WITH CHECK ((select auth.uid()) IS NOT NULL);
+
 DO $$
 DECLARE
   tbl TEXT;
 BEGIN
   FOREACH tbl IN ARRAY ARRAY[
-    'workspaces', 'profiles', 'workspace_members', 'departments', 'department_members',
+    'profiles', 'workspace_members', 'department_members',
     'tasks', 'task_assignees', 'task_subtasks', 'task_comments', 'submissions',
     'revision_items', 'channels', 'channel_members', 'messages', 'files',
     'file_versions', 'announcements', 'announcement_reads', 'announcement_comments',
@@ -335,9 +347,90 @@ BEGIN
   ]
   LOOP
     EXECUTE format('DROP POLICY IF EXISTS "Allow workspace access" ON public.%I;', tbl);
-    EXECUTE format('CREATE POLICY "Allow workspace access" ON public.%I FOR ALL USING (true) WITH CHECK (true);', tbl);
+    EXECUTE format('DROP POLICY IF EXISTS "Authenticated workspace access" ON public.%I;', tbl);
+    EXECUTE format(
+      'CREATE POLICY "Authenticated workspace access" ON public.%I FOR ALL TO authenticated USING ((select auth.uid()) IS NOT NULL) WITH CHECK ((select auth.uid()) IS NOT NULL);',
+      tbl
+    );
   END LOOP;
 END $$;
+
+-- Auto-create profile & memberships when a user signs up via Supabase Auth
+CREATE SCHEMA IF NOT EXISTS private;
+
+CREATE OR REPLACE FUNCTION private.handle_new_user()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_name TEXT;
+  v_dept TEXT;
+  v_title TEXT;
+  v_initials TEXT;
+  v_role TEXT;
+  v_existing_count INT;
+  v_colors TEXT[] := ARRAY['#1E3A8A', '#6D28D9', '#047857', '#B45309', '#0E7490', '#DB2777', '#2563EB'];
+  v_color TEXT;
+BEGIN
+  v_name := COALESCE(
+    NULLIF(TRIM(NEW.raw_user_meta_data->>'full_name'), ''),
+    SPLIT_PART(NEW.email, '@', 1)
+  );
+  v_dept := COALESCE(
+    NULLIF(TRIM(NEW.raw_user_meta_data->>'department_id'), ''),
+    'dept-ops'
+  );
+  v_title := COALESCE(
+    NULLIF(TRIM(NEW.raw_user_meta_data->>'title'), ''),
+    'Team Member'
+  );
+  v_initials := UPPER(LEFT(REGEXP_REPLACE(v_name, '\s+', '', 'g'), 2));
+  IF LENGTH(v_initials) < 2 THEN
+    v_initials := UPPER(LEFT(SPLIT_PART(NEW.email, '@', 1), 2));
+  END IF;
+
+  SELECT COUNT(*) INTO v_existing_count FROM public.profiles;
+  IF v_existing_count = 0 THEN
+    v_role := 'Admin';
+  ELSE
+    v_role := 'Member';
+  END IF;
+
+  v_color := v_colors[1 + (ABS(HASHTEXT(NEW.id::text)) % ARRAY_LENGTH(v_colors, 1))];
+
+  INSERT INTO public.profiles (
+    id, auth_user_id, name, email, role, primary_department_id, title, initials, avatar_color, is_online
+  ) VALUES (
+    NEW.id::text, NEW.id, v_name, NEW.email, v_role, v_dept, v_title, v_initials, v_color, TRUE
+  )
+  ON CONFLICT (id) DO UPDATE SET
+    auth_user_id = EXCLUDED.auth_user_id,
+    name = EXCLUDED.name,
+    email = EXCLUDED.email;
+
+  INSERT INTO public.workspace_members (workspace_id, user_id, role)
+  VALUES ('ws-main', NEW.id::text, v_role)
+  ON CONFLICT (workspace_id, user_id) DO NOTHING;
+
+  INSERT INTO public.department_members (department_id, user_id, is_primary)
+  VALUES (v_dept, NEW.id::text, TRUE)
+  ON CONFLICT (department_id, user_id) DO NOTHING;
+
+  INSERT INTO public.channel_members (channel_id, user_id)
+  SELECT id, NEW.id::text FROM public.channels
+  WHERE kind = 'organization' OR department_id = v_dept
+  ON CONFLICT (channel_id, user_id) DO NOTHING;
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
+CREATE TRIGGER on_auth_user_created
+  AFTER INSERT ON auth.users
+  FOR EACH ROW EXECUTE FUNCTION private.handle_new_user();
 
 -- Enable Realtime on collaborative tables
 DO $$

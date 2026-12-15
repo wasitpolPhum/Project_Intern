@@ -36,7 +36,7 @@ export function CreateTaskModal({
   const [departmentId, setDepartmentId] = useState(
     initialDepartmentId || departments[0]?.id || "dept-mkt"
   );
-  const [projectName, setProjectName] = useState("Annual Townhall 2026");
+  const [projectName, setProjectName] = useState("General Operations");
   const [priority, setPriority] = useState<TaskPriority>("Medium");
   const [dueDate, setDueDate] = useState(initialDueDate);
   const [assigneeIds, setAssigneeIds] = useState<string[]>([currentUser.id]);

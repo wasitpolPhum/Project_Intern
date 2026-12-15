@@ -25,12 +25,12 @@ export default function ReportsPage() {
   ).length;
 
   const monthlySeries = [
-    { month: "Jul", completed: 12, created: 15 },
-    { month: "Aug", completed: 18, created: 20 },
-    { month: "Sep", completed: 24, created: 26 },
-    { month: "Oct", completed: 22, created: 25 },
-    { month: "Nov", completed: 29, created: 31 },
-    { month: "Dec", completed: completed + 28, created: tasks.length + 26 },
+    { month: "Jul", completed: 0, created: 0 },
+    { month: "Aug", completed: 0, created: 0 },
+    { month: "Sep", completed: 0, created: 0 },
+    { month: "Oct", completed: 0, created: 0 },
+    { month: "Nov", completed: 0, created: 0 },
+    { month: "Dec", completed, created: tasks.length },
   ];
 
   return (

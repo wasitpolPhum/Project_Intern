@@ -13,20 +13,21 @@ import {
   Task,
   WorkspaceFile,
 } from "@/types/workspace";
+import type { User } from "@supabase/supabase-js";
 
 export interface SupabaseHydrationPayload {
-  members?: Member[];
-  departments?: Department[];
-  tasks?: Task[];
-  channels?: Channel[];
-  messages?: ChatMessage[];
-  files?: WorkspaceFile[];
-  announcements?: Announcement[];
-  calendarEvents?: CalendarEvent[];
-  knowledgeDocs?: KnowledgeDoc[];
-  projectArchives?: ProjectArchive[];
-  notifications?: NotificationItem[];
-  activityLogs?: ActivityLog[];
+  members: Member[];
+  departments: Department[];
+  tasks: Task[];
+  channels: Channel[];
+  messages: ChatMessage[];
+  files: WorkspaceFile[];
+  announcements: Announcement[];
+  calendarEvents: CalendarEvent[];
+  knowledgeDocs: KnowledgeDoc[];
+  projectArchives: ProjectArchive[];
+  notifications: NotificationItem[];
+  activityLogs: ActivityLog[];
 }
 
 export interface SupabaseLiveStats {
@@ -42,6 +43,72 @@ export interface SupabaseLiveStats {
   };
   recentTasks: Array<{ id: string; code: string; title: string; status: string }>;
   error?: string;
+}
+
+export async function fetchPublicDepartments(): Promise<Department[]> {
+  if (!supabase) return [];
+  const { data } = await supabase
+    .from("departments")
+    .select("*")
+    .order("name", { ascending: true });
+  return (data ?? []).map((d) => ({
+    id: d.id,
+    name: d.name,
+    shortName: d.short_name,
+    description: d.description ?? "",
+    color: d.color,
+    badgeBg: d.badge_bg,
+    badgeText: d.badge_text,
+    headId: d.head_id ?? "",
+  }));
+}
+
+export async function ensureUserProfile(authUser: User): Promise<void> {
+  if (!supabase) return;
+  const { data: existing } = await supabase
+    .from("profiles")
+    .select("id")
+    .eq("id", authUser.id)
+    .maybeSingle();
+
+  if (existing) return;
+
+  const meta = (authUser.user_metadata ?? {}) as Record<string, string | undefined>;
+  const name =
+    meta.full_name?.trim() || authUser.email?.split("@")[0] || "Workspace User";
+  const deptId = meta.department_id?.trim() || "dept-ops";
+  const title = meta.title?.trim() || "Team Member";
+  const initials = name.replace(/\s+/g, "").slice(0, 2).toUpperCase() || "WU";
+
+  const { count } = await supabase
+    .from("profiles")
+    .select("*", { count: "exact", head: true });
+  const role = (count ?? 0) === 0 ? "Admin" : "Member";
+
+  await supabase.from("profiles").upsert({
+    id: authUser.id,
+    auth_user_id: authUser.id,
+    name,
+    email: authUser.email ?? `${authUser.id}@workspace.local`,
+    role,
+    primary_department_id: deptId,
+    title,
+    initials,
+    avatar_color: "#1E3A8A",
+    is_online: true,
+  });
+
+  await supabase.from("workspace_members").upsert({
+    workspace_id: "ws-main",
+    user_id: authUser.id,
+    role,
+  });
+
+  await supabase.from("department_members").upsert({
+    department_id: deptId,
+    user_id: authUser.id,
+    is_primary: true,
+  });
 }
 
 export async function getSupabaseLiveStats(): Promise<SupabaseLiveStats | null> {
@@ -146,8 +213,8 @@ export async function fetchWorkspaceFromSupabase(): Promise<SupabaseHydrationPay
       notiRes,
       logsRes,
     ] = await Promise.all([
-      supabase.from("profiles").select("*"),
-      supabase.from("departments").select("*"),
+      supabase.from("profiles").select("*").order("created_at", { ascending: true }),
+      supabase.from("departments").select("*").order("name", { ascending: true }),
       supabase.from("department_members").select("*"),
       supabase.from("tasks").select("*").order("created_at", { ascending: false }),
       supabase.from("task_assignees").select("*"),
@@ -155,7 +222,7 @@ export async function fetchWorkspaceFromSupabase(): Promise<SupabaseHydrationPay
       supabase.from("task_comments").select("*").order("created_at", { ascending: true }),
       supabase.from("submissions").select("*").order("version", { ascending: false }),
       supabase.from("revision_items").select("*"),
-      supabase.from("channels").select("*"),
+      supabase.from("channels").select("*").order("created_at", { ascending: true }),
       supabase.from("channel_members").select("*"),
       supabase.from("messages").select("*").order("created_at", { ascending: true }),
       supabase.from("files").select("*").order("created_at", { ascending: false }),
@@ -176,17 +243,14 @@ export async function fetchWorkspaceFromSupabase(): Promise<SupabaseHydrationPay
 
     const profiles = profilesRes.data ?? [];
     const depts = deptsRes.data ?? [];
-    if (profiles.length === 0 || depts.length === 0) {
-      return null;
-    }
-
     const deptMembers = deptMembersRes.data ?? [];
+
     const members: Member[] = profiles.map((p) => ({
       id: p.id,
       name: p.name,
       email: p.email,
       role: p.role,
-      primaryDepartmentId: p.primary_department_id ?? depts[0].id,
+      primaryDepartmentId: p.primary_department_id ?? depts[0]?.id ?? "dept-ops",
       departmentIds: deptMembers
         .filter((dm) => dm.user_id === p.id)
         .map((dm) => dm.department_id),
@@ -204,7 +268,7 @@ export async function fetchWorkspaceFromSupabase(): Promise<SupabaseHydrationPay
       color: d.color,
       badgeBg: d.badge_bg,
       badgeText: d.badge_text,
-      headId: d.head_id ?? members[0]?.id ?? "",
+      headId: d.head_id ?? "",
     }));
 
     const assignees = assigneesRes.data ?? [];
@@ -276,7 +340,9 @@ export async function fetchWorkspaceFromSupabase(): Promise<SupabaseHydrationPay
       taskId: c.task_id ?? undefined,
       description: c.description ?? "",
       unreadCount: c.unread_count ?? 0,
-      memberIds: chMembers.filter((cm) => cm.channel_id === c.id).map((cm) => cm.user_id),
+      memberIds: chMembers
+        .filter((cm) => cm.channel_id === c.id)
+        .map((cm) => cm.user_id),
     }));
 
     const messages: ChatMessage[] = (messagesRes.data ?? []).map((m) => ({
@@ -401,16 +467,16 @@ export async function fetchWorkspaceFromSupabase(): Promise<SupabaseHydrationPay
     return {
       members,
       departments,
-      tasks: tasks.length ? tasks : undefined,
-      channels: channels.length ? channels : undefined,
-      messages: messages.length ? messages : undefined,
-      files: files.length ? files : undefined,
-      announcements: announcements.length ? announcements : undefined,
-      calendarEvents: calendarEvents.length ? calendarEvents : undefined,
-      knowledgeDocs: knowledgeDocs.length ? knowledgeDocs : undefined,
-      projectArchives: projectArchives.length ? projectArchives : undefined,
-      notifications: notifications.length ? notifications : undefined,
-      activityLogs: activityLogs.length ? activityLogs : undefined,
+      tasks,
+      channels,
+      messages,
+      files,
+      announcements,
+      calendarEvents,
+      knowledgeDocs,
+      projectArchives,
+      notifications,
+      activityLogs,
     };
   } catch {
     return null;
@@ -419,19 +485,17 @@ export async function fetchWorkspaceFromSupabase(): Promise<SupabaseHydrationPay
 
 export async function syncInsert(table: string, row: Record<string, unknown>) {
   if (!supabase) return;
-  try {
-    await supabase.from(table).insert(row);
-  } catch {
-    // ignore background sync error
+  const { error } = await supabase.from(table).insert(row);
+  if (error) {
+    console.error(`[Supabase insert ${table}]`, error.message);
   }
 }
 
 export async function syncUpsert(table: string, row: Record<string, unknown>) {
   if (!supabase) return;
-  try {
-    await supabase.from(table).upsert(row);
-  } catch {
-    // ignore
+  const { error } = await supabase.from(table).upsert(row);
+  if (error) {
+    console.error(`[Supabase upsert ${table}]`, error.message);
   }
 }
 
@@ -441,18 +505,16 @@ export async function syncUpdate(
   patch: Record<string, unknown>
 ) {
   if (!supabase) return;
-  try {
-    await supabase.from(table).update(patch).match(match);
-  } catch {
-    // ignore
+  const { error } = await supabase.from(table).update(patch).match(match);
+  if (error) {
+    console.error(`[Supabase update ${table}]`, error.message);
   }
 }
 
 export async function syncDelete(table: string, match: Record<string, unknown>) {
   if (!supabase) return;
-  try {
-    await supabase.from(table).delete().match(match);
-  } catch {
-    // ignore
+  const { error } = await supabase.from(table).delete().match(match);
+  if (error) {
+    console.error(`[Supabase delete ${table}]`, error.message);
   }
 }

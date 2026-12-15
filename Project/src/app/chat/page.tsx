@@ -61,16 +61,25 @@ function ChatPageInner() {
   }, [activeChannelId]);
 
   const activeChannel =
-    channels.find((c) => c.id === activeChannelId) ?? channels[0];
+    channels.find((c) => c.id === activeChannelId) ?? channels[0] ?? null;
 
   const channelMessages = useMemo(() => {
+    if (!activeChannel) return [];
     const q = msgSearch.trim().toLowerCase();
     return messages.filter((m) => {
       if (m.channelId !== activeChannel.id) return false;
       if (!q) return true;
       return m.content.toLowerCase().includes(q);
     });
-  }, [messages, activeChannel.id, msgSearch]);
+  }, [messages, activeChannel, msgSearch]);
+
+  if (!activeChannel) {
+    return (
+      <div className="mx-auto max-w-4xl rounded-2xl border border-slate-200 bg-white p-12 text-center text-xs text-slate-500">
+        กำลังโหลดห้องสนทนาจาก Supabase...
+      </div>
+    );
+  }
 
   const pinnedMessages = messages.filter(
     (m) => m.channelId === activeChannel.id && m.isPinned

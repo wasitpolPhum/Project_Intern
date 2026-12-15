@@ -33,7 +33,15 @@ export default function DepartmentsPage() {
   const [newDesc, setNewDesc] = useState("");
 
   const activeDept =
-    departments.find((d) => d.id === activeDeptId) ?? departments[0];
+    departments.find((d) => d.id === activeDeptId) ?? departments[0] ?? null;
+
+  if (!activeDept) {
+    return (
+      <div className="mx-auto max-w-4xl rounded-2xl border border-slate-200 bg-white p-12 text-center text-xs text-slate-500">
+        กำลังโหลดข้อมูลแผนกจาก Supabase...
+      </div>
+    );
+  }
   const deptMembers = members.filter((m) =>
     m.departmentIds.includes(activeDept.id)
   );

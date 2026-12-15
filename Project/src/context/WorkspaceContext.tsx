@@ -1,22 +1,9 @@
 "use client";
 
 import React, { createContext, useContext, useEffect, useState } from "react";
-import {
-  SEED_ACTIVITY_LOGS,
-  SEED_ANNOUNCEMENTS,
-  SEED_CALENDAR_EVENTS,
-  SEED_CHANNELS,
-  SEED_DEPARTMENTS,
-  SEED_FILES,
-  SEED_KNOWLEDGE_DOCS,
-  SEED_MEMBERS,
-  SEED_MESSAGES,
-  SEED_NOTIFICATIONS,
-  SEED_PROJECT_ARCHIVES,
-  SEED_TASKS,
-} from "@/data/seed";
 import { isSupabaseConfigured, supabase } from "@/lib/supabase";
 import {
+  ensureUserProfile,
   fetchWorkspaceFromSupabase,
   syncDelete,
   syncInsert,
@@ -75,14 +62,20 @@ interface NewTaskInput {
 interface WorkspaceContextValue extends WorkspaceState {
   currentUser: Member;
   isHydrated: boolean;
+  authLoading: boolean;
   supabaseStatus: "local" | "connected" | "unseeded";
   lastSyncedAt: string | null;
   authUserEmail: string | null;
   refreshFromSupabase: () => Promise<void>;
   signInWithSupabase: (email: string, password: string) => Promise<string | null>;
-  signUpWithSupabase: (email: string, password: string, fullName: string) => Promise<string | null>;
+  signUpWithSupabase: (
+    email: string,
+    password: string,
+    fullName: string,
+    departmentId: string,
+    title: string
+  ) => Promise<{ error: string | null; needsEmailConfirm?: boolean }>;
   signOutSupabase: () => Promise<void>;
-  setCurrentUser: (userId: string) => void;
   updateMemberRole: (userId: string, role: Role) => void;
   addDepartment: (name: string, shortName: string, description: string, headId: string) => void;
   createTask: (input: NewTaskInput) => Task;
@@ -144,58 +137,39 @@ interface WorkspaceContextValue extends WorkspaceState {
   ) => void;
   markNotificationRead: (id: string) => void;
   markAllNotificationsRead: () => void;
-  resetDemoData: () => void;
 }
 
-const STORAGE_KEY = "workspace_platform_state_v1";
-
-function getInitialState(): WorkspaceState {
+function getEmptyState(): WorkspaceState {
   return {
-    currentUserId: "u-phum",
-    members: SEED_MEMBERS,
-    departments: SEED_DEPARTMENTS,
-    tasks: SEED_TASKS,
-    channels: SEED_CHANNELS,
-    messages: SEED_MESSAGES,
-    files: SEED_FILES,
-    announcements: SEED_ANNOUNCEMENTS,
-    calendarEvents: SEED_CALENDAR_EVENTS,
-    knowledgeDocs: SEED_KNOWLEDGE_DOCS,
-    projectArchives: SEED_PROJECT_ARCHIVES,
-    notifications: SEED_NOTIFICATIONS,
-    activityLogs: SEED_ACTIVITY_LOGS,
+    currentUserId: "",
+    members: [],
+    departments: [],
+    tasks: [],
+    channels: [],
+    messages: [],
+    files: [],
+    announcements: [],
+    calendarEvents: [],
+    knowledgeDocs: [],
+    projectArchives: [],
+    notifications: [],
+    activityLogs: [],
   };
 }
 
 const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
 
 export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
-  const [state, setState] = useState<WorkspaceState>(getInitialState);
+  const [state, setState] = useState<WorkspaceState>(getEmptyState);
   const [isHydrated, setIsHydrated] = useState(false);
+  const [authLoading, setAuthLoading] = useState(true);
   const [supabaseStatus, setSupabaseStatus] = useState<
     "local" | "connected" | "unseeded"
   >("local");
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [authUserEmail, setAuthUserEmail] = useState<string | null>(null);
 
-  useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved) as Partial<WorkspaceState>;
-        setState((prev) => ({
-          ...prev,
-          ...parsed,
-        }));
-      }
-    } catch {
-      // ignore corrupted storage
-    } finally {
-      setIsHydrated(true);
-    }
-  }, []);
-
-  const refreshFromSupabase = async () => {
+  const refreshFromSupabase = async (overrideUserId?: string) => {
     if (!isSupabaseConfigured || !supabase) return;
     const remote = await fetchWorkspaceFromSupabase();
     if (remote) {
@@ -207,44 +181,79 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         ).padStart(2, "0")}:${String(now.getSeconds()).padStart(2, "0")}`
       );
       setState((prev) => ({
-        ...prev,
-        ...(remote.members ? { members: remote.members } : {}),
-        ...(remote.departments ? { departments: remote.departments } : {}),
-        ...(remote.tasks ? { tasks: remote.tasks } : {}),
-        ...(remote.channels ? { channels: remote.channels } : {}),
-        ...(remote.messages ? { messages: remote.messages } : {}),
-        ...(remote.files ? { files: remote.files } : {}),
-        ...(remote.announcements ? { announcements: remote.announcements } : {}),
-        ...(remote.calendarEvents ? { calendarEvents: remote.calendarEvents } : {}),
-        ...(remote.knowledgeDocs ? { knowledgeDocs: remote.knowledgeDocs } : {}),
-        ...(remote.projectArchives ? { projectArchives: remote.projectArchives } : {}),
-        ...(remote.notifications ? { notifications: remote.notifications } : {}),
-        ...(remote.activityLogs ? { activityLogs: remote.activityLogs } : {}),
+        currentUserId: overrideUserId || prev.currentUserId,
+        members: remote.members,
+        departments: remote.departments,
+        tasks: remote.tasks,
+        channels: remote.channels,
+        messages: remote.messages,
+        files: remote.files,
+        announcements: remote.announcements,
+        calendarEvents: remote.calendarEvents,
+        knowledgeDocs: remote.knowledgeDocs,
+        projectArchives: remote.projectArchives,
+        notifications: remote.notifications,
+        activityLogs: remote.activityLogs,
       }));
     } else {
       setSupabaseStatus("unseeded");
     }
+    setIsHydrated(true);
   };
 
   useEffect(() => {
-    if (!isSupabaseConfigured || !supabase) return;
+    if (!isSupabaseConfigured || !supabase) {
+      setAuthLoading(false);
+      setIsHydrated(true);
+      return;
+    }
+
     let active = true;
 
-    const init = async () => {
-      await refreshFromSupabase();
-      const { data } = await supabase!.auth.getUser();
-      if (active && data.user?.email) {
-        setAuthUserEmail(data.user.email);
+    const loadSession = async () => {
+      const { data } = await supabase!.auth.getSession();
+      const user = data.session?.user;
+      if (!active) return;
+
+      if (user) {
+        setAuthUserEmail(user.email ?? null);
+        await ensureUserProfile(user);
+        await refreshFromSupabase(user.id);
+      } else {
+        setAuthUserEmail(null);
+        setState(getEmptyState());
       }
+      setAuthLoading(false);
     };
 
-    void init();
+    void loadSession();
 
-    const channel = supabase
+    const { data: authListener } = supabase.auth.onAuthStateChange(
+      async (_event, session) => {
+        if (!active) return;
+        const user = session?.user;
+        if (user) {
+          setAuthUserEmail(user.email ?? null);
+          await ensureUserProfile(user);
+          await refreshFromSupabase(user.id);
+        } else {
+          setAuthUserEmail(null);
+          setState(getEmptyState());
+        }
+        setAuthLoading(false);
+      }
+    );
+
+    const rtChannel = supabase
       .channel("workspace-realtime")
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "tasks" },
+        () => void refreshFromSupabase()
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "task_subtasks" },
         () => void refreshFromSupabase()
       )
       .on(
@@ -261,7 +270,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 
     return () => {
       active = false;
-      supabase?.removeChannel(channel);
+      authListener.subscription.unsubscribe();
+      supabase?.removeChannel(rtChannel);
     };
   }, []);
 
@@ -275,43 +285,65 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       password,
     });
     if (error) return error.message;
-    setAuthUserEmail(data.user?.email ?? email);
+    if (data.user) {
+      setAuthUserEmail(data.user.email ?? email);
+      await ensureUserProfile(data.user);
+      await refreshFromSupabase(data.user.id);
+    }
     return null;
   };
 
   const signUpWithSupabase = async (
     email: string,
     password: string,
-    fullName: string
-  ): Promise<string | null> => {
-    if (!supabase) return "Supabase ยังไม่ได้ตั้งค่า";
+    fullName: string,
+    departmentId: string,
+    title: string
+  ): Promise<{ error: string | null; needsEmailConfirm?: boolean }> => {
+    if (!supabase) return { error: "Supabase ยังไม่ได้ตั้งค่า" };
     const { data, error } = await supabase.auth.signUp({
       email,
       password,
-      options: { data: { full_name: fullName } },
+      options: {
+        data: {
+          full_name: fullName,
+          department_id: departmentId,
+          title,
+        },
+      },
     });
-    if (error) return error.message;
-    setAuthUserEmail(data.user?.email ?? email);
-    return null;
+    if (error) return { error: error.message };
+    if (!data.session) {
+      return { error: null, needsEmailConfirm: true };
+    }
+    if (data.user) {
+      setAuthUserEmail(data.user.email ?? email);
+      await ensureUserProfile(data.user);
+      await refreshFromSupabase(data.user.id);
+    }
+    return { error: null, needsEmailConfirm: false };
   };
 
   const signOutSupabase = async () => {
     if (!supabase) return;
     await supabase.auth.signOut();
     setAuthUserEmail(null);
+    setState(getEmptyState());
   };
 
-  useEffect(() => {
-    if (!isHydrated) return;
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      // ignore quota error
-    }
-  }, [state, isHydrated]);
-
-  const currentUser =
-    state.members.find((m) => m.id === state.currentUserId) ?? state.members[0];
+  const currentUser: Member =
+    state.members.find((m) => m.id === state.currentUserId) ?? {
+      id: state.currentUserId || "me",
+      name: authUserEmail?.split("@")[0] ?? "User",
+      email: authUserEmail ?? "",
+      role: "Admin",
+      departmentIds: state.departments[0] ? [state.departments[0].id] : [],
+      primaryDepartmentId: state.departments[0]?.id ?? "dept-ops",
+      title: "Team Member",
+      initials: (authUserEmail ?? "US").slice(0, 2).toUpperCase(),
+      avatarColor: "#1E3A8A",
+      isOnline: true,
+    };
 
   const nowLabel = () => {
     const d = new Date();
@@ -320,24 +352,30 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     ).padStart(2, "0")}`;
   };
 
-  const setCurrentUser = (userId: string) => {
-    setState((prev) => ({ ...prev, currentUserId: userId }));
-  };
+  const todayIso = () => new Date().toISOString().slice(0, 10);
 
   const updateMemberRole = (userId: string, role: Role) => {
+    void syncUpdate("profiles", { id: userId }, { role });
+    void syncUpdate("workspace_members", { user_id: userId }, { role });
+    const log: ActivityLog = {
+      id: `log-${Date.now()}`,
+      actorId: currentUser.id,
+      action: "อัปเดตสิทธิ์สมาชิก",
+      detail: `เปลี่ยนสิทธิ์เป็น ${role}`,
+      timestamp: nowLabel(),
+    };
+    void syncInsert("activity_logs", {
+      id: log.id,
+      workspace_id: "ws-main",
+      actor_id: log.actorId,
+      action: log.action,
+      detail: log.detail,
+      timestamp_label: log.timestamp,
+    });
     setState((prev) => ({
       ...prev,
       members: prev.members.map((m) => (m.id === userId ? { ...m, role } : m)),
-      activityLogs: [
-        {
-          id: `log-${Date.now()}`,
-          actorId: prev.currentUserId,
-          action: "อัปเดตสิทธิ์สมาชิก",
-          detail: `เปลี่ยนสิทธิ์เป็น ${role}`,
-          timestamp: nowLabel(),
-        },
-        ...prev.activityLogs,
-      ],
+      activityLogs: [log, ...prev.activityLogs],
     }));
   };
 
@@ -364,9 +402,28 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       kind: "department",
       departmentId: newId,
       description: `ห้องประจำฝ่าย ${name}`,
-      memberIds: [headId, state.currentUserId],
+      memberIds: [headId, currentUser.id].filter(Boolean),
       unreadCount: 0,
     };
+    void syncInsert("departments", {
+      id: dept.id,
+      workspace_id: "ws-main",
+      name: dept.name,
+      short_name: dept.shortName,
+      description: dept.description,
+      color: dept.color,
+      badge_bg: dept.badgeBg,
+      badge_text: dept.badgeText,
+      head_id: headId || null,
+    });
+    void syncInsert("channels", {
+      id: ch.id,
+      workspace_id: "ws-main",
+      name: ch.name,
+      kind: ch.kind,
+      department_id: dept.id,
+      description: ch.description,
+    });
     setState((prev) => ({
       ...prev,
       departments: [...prev.departments, dept],
@@ -377,6 +434,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const createTask = (input: NewTaskInput): Task => {
     const nextNum = 101 + state.tasks.length;
     const newTaskId = `task-${Date.now()}`;
+    const start = todayIso();
     const newTask: Task = {
       id: newTaskId,
       code: `TASK-${nextNum}`,
@@ -384,12 +442,12 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       description: input.description,
       departmentId: input.departmentId,
       projectName: input.projectName || "General Operations",
-      createdById: state.currentUserId,
-      assigneeIds: input.assigneeIds.length ? input.assigneeIds : [state.currentUserId],
+      createdById: currentUser.id,
+      assigneeIds: input.assigneeIds.length ? input.assigneeIds : [currentUser.id],
       priority: input.priority,
       status: "To Do",
-      startDate: "2026-12-14",
-      dueDate: input.dueDate || "2026-12-20",
+      startDate: start,
+      dueDate: input.dueDate || start,
       isMyDay: input.isMyDay ?? true,
       attachmentCount: 0,
       linkCount: input.sourceMessageId ? 1 : 0,
@@ -413,7 +471,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       taskId: newTaskId,
       departmentId: input.departmentId,
       description: `ห้องพูดคุยเฉพาะงาน ${newTask.code}`,
-      memberIds: Array.from(new Set([state.currentUserId, ...newTask.assigneeIds])),
+      memberIds: Array.from(new Set([currentUser.id, ...newTask.assigneeIds])),
       unreadCount: 0,
     };
 
@@ -430,7 +488,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     const newLog: ActivityLog = {
       id: `log-${Date.now()}`,
       taskId: newTaskId,
-      actorId: state.currentUserId,
+      actorId: currentUser.id,
       action: input.sourceMessageId ? "สร้างงานจากข้อความแชท" : "สร้างงานใหม่",
       detail: `${newTask.code} · ${newTask.title}`,
       timestamp: nowLabel(),
@@ -476,101 +534,130 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       source_message_id: newTask.sourceMessageId ?? null,
       source_channel_name: newTask.sourceChannelName ?? null,
       is_my_day: Boolean(newTask.isMyDay),
-    });
-    newTask.assigneeIds.forEach((uid) => {
-      void syncInsert("task_assignees", { task_id: newTask.id, user_id: uid });
-    });
-    newTask.subtasks.forEach((st, idx) => {
-      void syncInsert("task_subtasks", {
-        id: st.id,
-        task_id: newTask.id,
-        title: st.title,
-        done: st.done,
-        sort_order: idx + 1,
+    }).then(async () => {
+      for (const uid of newTask.assigneeIds) {
+        await syncInsert("task_assignees", { task_id: newTask.id, user_id: uid });
+      }
+      for (let idx = 0; idx < newTask.subtasks.length; idx++) {
+        const st = newTask.subtasks[idx];
+        await syncInsert("task_subtasks", {
+          id: st.id,
+          task_id: newTask.id,
+          title: st.title,
+          done: st.done,
+          sort_order: idx + 1,
+        });
+      }
+      await syncInsert("channels", {
+        id: taskChannel.id,
+        workspace_id: "ws-main",
+        name: taskChannel.name,
+        kind: taskChannel.kind,
+        department_id: taskChannel.departmentId,
+        task_id: taskChannel.taskId,
+        description: taskChannel.description,
       });
-    });
-    void syncInsert("channels", {
-      id: taskChannel.id,
-      workspace_id: "ws-main",
-      name: taskChannel.name,
-      kind: taskChannel.kind,
-      department_id: taskChannel.departmentId,
-      task_id: taskChannel.taskId,
-      description: taskChannel.description,
-    });
-    void syncInsert("activity_logs", {
-      id: newLog.id,
-      workspace_id: "ws-main",
-      task_id: newLog.taskId,
-      actor_id: newLog.actorId,
-      action: newLog.action,
-      detail: newLog.detail,
-      timestamp_label: newLog.timestamp,
+      await syncInsert("calendar_events", {
+        id: newCalendarEvent.id,
+        workspace_id: "ws-main",
+        title: newCalendarEvent.title,
+        event_date: newCalendarEvent.date,
+        event_time: newCalendarEvent.time,
+        event_type: newCalendarEvent.type,
+        department_id: newCalendarEvent.departmentId,
+        task_id: newTask.id,
+      });
+      await syncInsert("activity_logs", {
+        id: newLog.id,
+        workspace_id: "ws-main",
+        task_id: newLog.taskId,
+        actor_id: newLog.actorId,
+        action: newLog.action,
+        detail: newLog.detail,
+        timestamp_label: newLog.timestamp,
+      });
+      if (input.sourceMessageId) {
+        await syncUpdate(
+          "messages",
+          { id: input.sourceMessageId },
+          { linked_task_id: newTaskId }
+        );
+      }
     });
 
     return newTask;
   };
 
   const updateTaskStatus = (taskId: string, status: TaskStatus) => {
+    const target = state.tasks.find((t) => t.id === taskId);
+    if (!target || target.status === status) return;
     void syncUpdate("tasks", { id: taskId }, { status });
-    setState((prev) => {
-      const target = prev.tasks.find((t) => t.id === taskId);
-      if (!target || target.status === status) return prev;
-      return {
-        ...prev,
-        tasks: prev.tasks.map((t) => (t.id === taskId ? { ...t, status } : t)),
-        activityLogs: [
-          {
-            id: `log-${Date.now()}`,
-            taskId,
-            actorId: prev.currentUserId,
-            action: "เปลี่ยนสถานะงาน",
-            detail: `${target.code} · ${target.status} → ${status}`,
-            timestamp: nowLabel(),
-          },
-          ...prev.activityLogs,
-        ],
-      };
+    const log: ActivityLog = {
+      id: `log-${Date.now()}`,
+      taskId,
+      actorId: currentUser.id,
+      action: "เปลี่ยนสถานะงาน",
+      detail: `${target.code} · ${target.status} → ${status}`,
+      timestamp: nowLabel(),
+    };
+    void syncInsert("activity_logs", {
+      id: log.id,
+      workspace_id: "ws-main",
+      task_id: taskId,
+      actor_id: log.actorId,
+      action: log.action,
+      detail: log.detail,
+      timestamp_label: log.timestamp,
     });
+    setState((prev) => ({
+      ...prev,
+      tasks: prev.tasks.map((t) => (t.id === taskId ? { ...t, status } : t)),
+      activityLogs: [log, ...prev.activityLogs],
+    }));
   };
 
   const toggleSubtask = (taskId: string, subtaskId: string) => {
-    const curSub = state.tasks
-      .find((t) => t.id === taskId)
-      ?.subtasks.find((s) => s.id === subtaskId);
-    if (curSub) {
-      void syncUpdate("task_subtasks", { id: subtaskId }, { done: !curSub.done });
-    }
-    setState((prev) => {
-      const target = prev.tasks.find((t) => t.id === taskId);
-      if (!target) return prev;
-      const sub = target.subtasks.find((s) => s.id === subtaskId);
-      const updatedSubtasks = target.subtasks.map((s) =>
-        s.id === subtaskId ? { ...s, done: !s.done } : s
-      );
-      const nextStatus: TaskStatus =
-        target.status === "To Do" && updatedSubtasks.some((s) => s.done)
-          ? "In Progress"
-          : target.status;
+    const target = state.tasks.find((t) => t.id === taskId);
+    if (!target) return;
+    const sub = target.subtasks.find((s) => s.id === subtaskId);
+    if (!sub) return;
+    const updatedSubtasks = target.subtasks.map((s) =>
+      s.id === subtaskId ? { ...s, done: !s.done } : s
+    );
+    const nextStatus: TaskStatus =
+      target.status === "To Do" && updatedSubtasks.some((s) => s.done)
+        ? "In Progress"
+        : target.status;
 
-      return {
-        ...prev,
-        tasks: prev.tasks.map((t) =>
-          t.id === taskId ? { ...t, subtasks: updatedSubtasks, status: nextStatus } : t
-        ),
-        activityLogs: [
-          {
-            id: `log-${Date.now()}`,
-            taskId,
-            actorId: prev.currentUserId,
-            action: sub?.done ? "ยกเลิกการติ๊ก Checklist" : "ติ๊ก Checklist เสร็จสิ้น",
-            detail: `${target.code} · ${sub?.title ?? ""}`,
-            timestamp: nowLabel(),
-          },
-          ...prev.activityLogs,
-        ],
-      };
+    void syncUpdate("task_subtasks", { id: subtaskId }, { done: !sub.done });
+    if (nextStatus !== target.status) {
+      void syncUpdate("tasks", { id: taskId }, { status: nextStatus });
+    }
+    const log: ActivityLog = {
+      id: `log-${Date.now()}`,
+      taskId,
+      actorId: currentUser.id,
+      action: sub.done ? "ยกเลิกการติ๊ก Checklist" : "ติ๊ก Checklist เสร็จสิ้น",
+      detail: `${target.code} · ${sub.title}`,
+      timestamp: nowLabel(),
+    };
+    void syncInsert("activity_logs", {
+      id: log.id,
+      workspace_id: "ws-main",
+      task_id: taskId,
+      actor_id: log.actorId,
+      action: log.action,
+      detail: log.detail,
+      timestamp_label: log.timestamp,
     });
+
+    setState((prev) => ({
+      ...prev,
+      tasks: prev.tasks.map((t) =>
+        t.id === taskId ? { ...t, subtasks: updatedSubtasks, status: nextStatus } : t
+      ),
+      activityLogs: [log, ...prev.activityLogs],
+    }));
   };
 
   const addSubtask = (taskId: string, title: string) => {
@@ -621,42 +708,47 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     void syncInsert("task_comments", {
       id: commentId,
       task_id: taskId,
-      author_id: state.currentUserId,
+      author_id: currentUser.id,
       content: content.trim(),
       created_at_label: createdAt,
     });
-    setState((prev) => {
-      return {
-        ...prev,
-        tasks: prev.tasks.map((t) =>
-          t.id === taskId
-            ? {
-                ...t,
-                comments: [
-                  ...t.comments,
-                  {
-                    id: commentId,
-                    authorId: prev.currentUserId,
-                    content: content.trim(),
-                    createdAt,
-                  },
-                ],
-              }
-            : t
-        ),
-        activityLogs: [
-          {
-            id: `log-${Date.now()}`,
-            taskId,
-            actorId: prev.currentUserId,
-            action: "แสดงความคิดเห็นในงาน",
-            detail: `${target?.code ?? ""} · "${content.trim().slice(0, 48)}"`,
-            timestamp: createdAt,
-          },
-          ...prev.activityLogs,
-        ],
-      };
+    const log: ActivityLog = {
+      id: `log-${Date.now()}`,
+      taskId,
+      actorId: currentUser.id,
+      action: "แสดงความคิดเห็นในงาน",
+      detail: `${target?.code ?? ""} · "${content.trim().slice(0, 48)}"`,
+      timestamp: createdAt,
+    };
+    void syncInsert("activity_logs", {
+      id: log.id,
+      workspace_id: "ws-main",
+      task_id: taskId,
+      actor_id: log.actorId,
+      action: log.action,
+      detail: log.detail,
+      timestamp_label: log.timestamp,
     });
+    setState((prev) => ({
+      ...prev,
+      tasks: prev.tasks.map((t) =>
+        t.id === taskId
+          ? {
+              ...t,
+              comments: [
+                ...t.comments,
+                {
+                  id: commentId,
+                  authorId: currentUser.id,
+                  content: content.trim(),
+                  createdAt,
+                },
+              ],
+            }
+          : t
+      ),
+      activityLogs: [log, ...prev.activityLogs],
+    }));
   };
 
   const submitTaskWork = (taskId: string, fileName: string, notes: string) => {
@@ -667,7 +759,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     const subId = `sub-${Date.now()}`;
     const fileId = `file-${Date.now()}`;
     const logId = `log-${Date.now()}`;
-    const submittedAt = `14 ธ.ค. 2026 · ${nowLabel().replace("วันนี้ ", "")}`;
+    const submittedAt = nowLabel();
     const dept = state.departments.find((d) => d.id === target.departmentId);
     const folderMap: Record<string, WorkspaceFile["folder"]> = {
       "dept-mkt": "02. Marketing",
@@ -688,7 +780,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       id: subId,
       task_id: taskId,
       version: nextVer,
-      submitted_by_id: state.currentUserId,
+      submitted_by_id: currentUser.id,
       submitted_at_label: submittedAt,
       file_name: fileName.trim(),
       notes: notes.trim() || `ส่งงานเวอร์ชัน ${nextVer}`,
@@ -705,11 +797,11 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       name: fileName.trim(),
       folder,
       file_type: fileType,
-      size_label: "2.4 MB",
+      size_label: "1.0 MB",
       department_id: target.departmentId,
       task_id: taskId,
-      uploaded_by_id: state.currentUserId,
-      uploaded_at_label: "14 ธ.ค. 2026",
+      uploaded_by_id: currentUser.id,
+      uploaded_at_label: submittedAt,
       current_version: nextVer,
       description: `ไฟล์ส่งงานสำหรับ ${target.code} (${dept?.name ?? ""})`,
     });
@@ -717,56 +809,54 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       id: `fv-${Date.now()}`,
       file_id: fileId,
       version: nextVer,
-      uploaded_by_id: state.currentUserId,
-      uploaded_at_label: nowLabel(),
+      uploaded_by_id: currentUser.id,
+      uploaded_at_label: submittedAt,
       note: notes.trim() || `ส่งงาน ${target.code} V${nextVer}`,
-      size_label: "2.4 MB",
+      size_label: "1.0 MB",
     });
     void syncInsert("activity_logs", {
       id: logId,
       workspace_id: "ws-main",
       task_id: taskId,
-      actor_id: state.currentUserId,
+      actor_id: currentUser.id,
       action: `ส่งงานเวอร์ชัน V${nextVer}`,
       detail: `${target.code} · ${fileName.trim()} → รอตรวจสอบ`,
-      timestamp_label: nowLabel(),
+      timestamp_label: submittedAt,
     });
 
     setState((prev) => {
       const newSubmission = {
         id: subId,
         version: nextVer,
-        submittedById: prev.currentUserId,
+        submittedById: currentUser.id,
         submittedAt,
         fileName: fileName.trim(),
         notes: notes.trim() || `ส่งงานเวอร์ชัน ${nextVer}`,
         status: "Pending Review" as const,
         revisionItems: [],
       };
-
       const newFile: WorkspaceFile = {
         id: fileId,
         name: fileName.trim(),
         folder,
         fileType,
-        size: "2.4 MB",
+        size: "1.0 MB",
         departmentId: target.departmentId,
         taskId,
-        uploadedById: prev.currentUserId,
-        uploadedAt: "14 ธ.ค. 2026",
+        uploadedById: currentUser.id,
+        uploadedAt: submittedAt,
         currentVersion: nextVer,
         versions: [
           {
             version: nextVer,
-            uploadedById: prev.currentUserId,
-            uploadedAt: nowLabel(),
+            uploadedById: currentUser.id,
+            uploadedAt: submittedAt,
             note: notes.trim() || `ส่งงาน ${target.code} V${nextVer}`,
-            size: "2.4 MB",
+            size: "1.0 MB",
           },
         ],
         description: `ไฟล์ส่งงานสำหรับ ${target.code} (${dept?.name ?? ""})`,
       };
-
       return {
         ...prev,
         tasks: prev.tasks.map((t) =>
@@ -784,24 +874,12 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
           {
             id: logId,
             taskId,
-            actorId: prev.currentUserId,
+            actorId: currentUser.id,
             action: `ส่งงานเวอร์ชัน V${nextVer}`,
             detail: `${target.code} · ${fileName.trim()} → รอตรวจสอบ`,
-            timestamp: nowLabel(),
+            timestamp: submittedAt,
           },
           ...prev.activityLogs,
-        ],
-        notifications: [
-          {
-            id: `noti-${Date.now()}`,
-            title: `มีงานส่งตรวจใหม่ ${target.code}`,
-            body: `${currentUser.name} ส่งไฟล์ ${fileName.trim()} (V${nextVer})`,
-            kind: "review",
-            timestamp: "เมื่อสักครู่",
-            read: false,
-            href: `/tasks?task=${taskId}`,
-          },
-          ...prev.notifications,
         ],
       };
     });
@@ -831,7 +909,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       { id: submissionId },
       {
         status: decision,
-        reviewer_id: state.currentUserId,
+        reviewer_id: currentUser.id,
         review_comment: comment.trim(),
         reviewed_at_label: nowLabel(),
       }
@@ -851,62 +929,52 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       });
     });
 
-    setState((prev) => {
-      return {
-        ...prev,
-        tasks: prev.tasks.map((t) =>
-          t.id === taskId
-            ? {
-                ...t,
-                status: nextTaskStatus,
-                subtasks:
-                  decision === "Approved"
-                    ? t.subtasks.map((s) => ({ ...s, done: true }))
-                    : t.subtasks,
-                submissions: t.submissions.map((sub) =>
-                  sub.id === submissionId
-                    ? {
-                        ...sub,
-                        status: decision,
-                        reviewerId: prev.currentUserId,
-                        reviewComment: comment.trim(),
-                        reviewedAt: nowLabel(),
-                        revisionItems: revItems,
-                      }
-                    : sub
-                ),
-              }
-            : t
-        ),
-        activityLogs: [
-          {
-            id: `log-${Date.now()}`,
-            taskId,
-            actorId: prev.currentUserId,
-            action:
-              decision === "Approved" ? "อนุมัติและปิดงาน" : "ส่งงานกลับแก้ไข",
-            detail: `${target.code} · สถานะเปลี่ยนเป็น ${nextTaskStatus}`,
-            timestamp: nowLabel(),
-          },
-          ...prev.activityLogs,
-        ],
-        notifications: [
-          {
-            id: `noti-${Date.now()}`,
-            title:
-              decision === "Approved"
-                ? `อนุมัติงาน ${target.code} แล้ว`
-                : `งาน ${target.code} ถูกส่งกลับแก้ไข`,
-            body: comment.trim() || `ผู้ตรวจ: ${currentUser.name}`,
-            kind: "review",
-            timestamp: "เมื่อสักครู่",
-            read: false,
-            href: `/tasks?task=${taskId}`,
-          },
-          ...prev.notifications,
-        ],
-      };
+    const log: ActivityLog = {
+      id: `log-${Date.now()}`,
+      taskId,
+      actorId: currentUser.id,
+      action: decision === "Approved" ? "อนุมัติและปิดงาน" : "ส่งงานกลับแก้ไข",
+      detail: `${target.code} · สถานะเปลี่ยนเป็น ${nextTaskStatus}`,
+      timestamp: nowLabel(),
+    };
+    void syncInsert("activity_logs", {
+      id: log.id,
+      workspace_id: "ws-main",
+      task_id: taskId,
+      actor_id: log.actorId,
+      action: log.action,
+      detail: log.detail,
+      timestamp_label: log.timestamp,
     });
+
+    setState((prev) => ({
+      ...prev,
+      tasks: prev.tasks.map((t) =>
+        t.id === taskId
+          ? {
+              ...t,
+              status: nextTaskStatus,
+              subtasks:
+                decision === "Approved"
+                  ? t.subtasks.map((s) => ({ ...s, done: true }))
+                  : t.subtasks,
+              submissions: t.submissions.map((sub) =>
+                sub.id === submissionId
+                  ? {
+                      ...sub,
+                      status: decision,
+                      reviewerId: currentUser.id,
+                      reviewComment: comment.trim(),
+                      reviewedAt: nowLabel(),
+                      revisionItems: revItems,
+                    }
+                  : sub
+              ),
+            }
+          : t
+      ),
+      activityLogs: [log, ...prev.activityLogs],
+    }));
   };
 
   const toggleRevisionItem = (
@@ -953,7 +1021,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     const msg: ChatMessage = {
       id: `msg-${Date.now()}`,
       channelId,
-      senderId: state.currentUserId,
+      senderId: currentUser.id,
       content: content.trim(),
       timestamp: nowLabel(),
       attachment,
@@ -975,6 +1043,10 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   };
 
   const togglePinMessage = (messageId: string) => {
+    const cur = state.messages.find((m) => m.id === messageId);
+    if (cur) {
+      void syncUpdate("messages", { id: messageId }, { is_pinned: !cur.isPinned });
+    }
     setState((prev) => ({
       ...prev,
       messages: prev.messages.map((m) =>
@@ -984,6 +1056,10 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   };
 
   const toggleSaveMessage = (messageId: string) => {
+    const cur = state.messages.find((m) => m.id === messageId);
+    if (cur) {
+      void syncUpdate("messages", { id: messageId }, { is_saved: !cur.isSaved });
+    }
     setState((prev) => ({
       ...prev,
       messages: prev.messages.map((m) =>
@@ -1012,28 +1088,16 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       category,
       title: title.trim(),
       content: content.trim(),
-      authorId: state.currentUserId,
+      authorId: currentUser.id,
       createdAt: nowLabel(),
       isPinned,
-      acknowledgedByIds: [state.currentUserId],
+      acknowledgedByIds: [currentUser.id],
       reactions: 1,
       comments: [],
     };
     setState((prev) => ({
       ...prev,
       announcements: [newAnn, ...prev.announcements],
-      notifications: [
-        {
-          id: `noti-${Date.now()}`,
-          title: "ประกาศใหม่ในองค์กร",
-          body: title.trim(),
-          kind: "announcement",
-          timestamp: "เมื่อสักครู่",
-          read: false,
-          href: "/announcements",
-        },
-        ...prev.notifications,
-      ],
     }));
     void syncInsert("announcements", {
       id: newAnn.id,
@@ -1045,40 +1109,49 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       created_at_label: newAnn.createdAt,
       is_pinned: newAnn.isPinned,
       reactions: newAnn.reactions,
-    });
+    }).then(() =>
+      syncInsert("announcement_reads", {
+        announcement_id: newAnn.id,
+        user_id: currentUser.id,
+      })
+    );
   };
 
   const toggleAcknowledgeAnnouncement = (announcementId: string) => {
     const existing = state.announcements
       .find((a) => a.id === announcementId)
-      ?.acknowledgedByIds.includes(state.currentUserId);
+      ?.acknowledgedByIds.includes(currentUser.id);
     if (existing) {
       void syncDelete("announcement_reads", {
         announcement_id: announcementId,
-        user_id: state.currentUserId,
+        user_id: currentUser.id,
       });
     } else {
       void syncInsert("announcement_reads", {
         announcement_id: announcementId,
-        user_id: state.currentUserId,
+        user_id: currentUser.id,
       });
     }
     setState((prev) => ({
       ...prev,
       announcements: prev.announcements.map((a) => {
         if (a.id !== announcementId) return a;
-        const exists = a.acknowledgedByIds.includes(prev.currentUserId);
+        const exists = a.acknowledgedByIds.includes(currentUser.id);
         return {
           ...a,
           acknowledgedByIds: exists
-            ? a.acknowledgedByIds.filter((id) => id !== prev.currentUserId)
-            : [...a.acknowledgedByIds, prev.currentUserId],
+            ? a.acknowledgedByIds.filter((id) => id !== currentUser.id)
+            : [...a.acknowledgedByIds, currentUser.id],
         };
       }),
     }));
   };
 
   const togglePinAnnouncement = (announcementId: string) => {
+    const cur = state.announcements.find((a) => a.id === announcementId);
+    if (cur) {
+      void syncUpdate("announcements", { id: announcementId }, { is_pinned: !cur.isPinned });
+    }
     setState((prev) => ({
       ...prev,
       announcements: prev.announcements.map((a) =>
@@ -1088,6 +1161,14 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   };
 
   const reactAnnouncement = (announcementId: string) => {
+    const cur = state.announcements.find((a) => a.id === announcementId);
+    if (cur) {
+      void syncUpdate(
+        "announcements",
+        { id: announcementId },
+        { reactions: cur.reactions + 1 }
+      );
+    }
     setState((prev) => ({
       ...prev,
       announcements: prev.announcements.map((a) =>
@@ -1098,6 +1179,15 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 
   const addAnnouncementComment = (announcementId: string, content: string) => {
     if (!content.trim()) return;
+    const id = `ac-${Date.now()}`;
+    const createdAt = nowLabel();
+    void syncInsert("announcement_comments", {
+      id,
+      announcement_id: announcementId,
+      author_id: currentUser.id,
+      content: content.trim(),
+      created_at_label: createdAt,
+    });
     setState((prev) => ({
       ...prev,
       announcements: prev.announcements.map((a) =>
@@ -1107,10 +1197,10 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
               comments: [
                 ...a.comments,
                 {
-                  id: `ac-${Date.now()}`,
-                  authorId: prev.currentUserId,
+                  id,
+                  authorId: currentUser.id,
                   content: content.trim(),
-                  createdAt: nowLabel(),
+                  createdAt,
                 },
               ],
             }
@@ -1127,42 +1217,41 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     description: string,
     taskId?: string
   ) => {
+    const ts = nowLabel();
     const newFile: WorkspaceFile = {
       id: `file-${Date.now()}`,
       name: name.trim(),
       folder,
       fileType,
-      size: "1.8 MB",
+      size: "1.0 MB",
       departmentId,
       taskId,
-      uploadedById: state.currentUserId,
-      uploadedAt: "14 ธ.ค. 2026",
+      uploadedById: currentUser.id,
+      uploadedAt: ts,
       currentVersion: 1,
       description: description.trim() || "อัปโหลดเข้าสู่คลังเอกสารกลาง",
       versions: [
         {
           version: 1,
-          uploadedById: state.currentUserId,
-          uploadedAt: nowLabel(),
+          uploadedById: currentUser.id,
+          uploadedAt: ts,
           note: "อัปโหลดครั้งแรก",
-          size: "1.8 MB",
+          size: "1.0 MB",
         },
       ],
+    };
+    const log: ActivityLog = {
+      id: `log-${Date.now()}`,
+      taskId,
+      actorId: currentUser.id,
+      action: "อัปโหลดไฟล์เข้าคลังกลาง",
+      detail: `${name.trim()} (${folder})`,
+      timestamp: ts,
     };
     setState((prev) => ({
       ...prev,
       files: [newFile, ...prev.files],
-      activityLogs: [
-        {
-          id: `log-${Date.now()}`,
-          taskId,
-          actorId: prev.currentUserId,
-          action: "อัปโหลดไฟล์เข้าคลังกลาง",
-          detail: `${name.trim()} (${folder})`,
-          timestamp: nowLabel(),
-        },
-        ...prev.activityLogs,
-      ],
+      activityLogs: [log, ...prev.activityLogs],
     }));
     void syncInsert("files", {
       id: newFile.id,
@@ -1177,34 +1266,61 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       uploaded_at_label: newFile.uploadedAt,
       current_version: 1,
       description: newFile.description,
-    });
-    void syncInsert("file_versions", {
-      id: `fv-${Date.now()}`,
-      file_id: newFile.id,
-      version: 1,
-      uploaded_by_id: newFile.uploadedById,
-      uploaded_at_label: nowLabel(),
-      note: "อัปโหลดครั้งแรก",
-      size_label: newFile.size,
+    }).then(() =>
+      syncInsert("file_versions", {
+        id: `fv-${Date.now()}`,
+        file_id: newFile.id,
+        version: 1,
+        uploaded_by_id: newFile.uploadedById,
+        uploaded_at_label: ts,
+        note: "อัปโหลดครั้งแรก",
+        size_label: newFile.size,
+      })
+    );
+    void syncInsert("activity_logs", {
+      id: log.id,
+      workspace_id: "ws-main",
+      task_id: taskId ?? null,
+      actor_id: log.actorId,
+      action: log.action,
+      detail: log.detail,
+      timestamp_label: ts,
     });
   };
 
   const uploadFileVersion = (fileId: string, note: string) => {
+    const target = state.files.find((f) => f.id === fileId);
+    if (!target) return;
+    const nextVer = target.currentVersion + 1;
+    const ts = nowLabel();
+    void syncUpdate(
+      "files",
+      { id: fileId },
+      { current_version: nextVer, uploaded_by_id: currentUser.id, uploaded_at_label: ts }
+    );
+    void syncInsert("file_versions", {
+      id: `fv-${Date.now()}`,
+      file_id: fileId,
+      version: nextVer,
+      uploaded_by_id: currentUser.id,
+      uploaded_at_label: ts,
+      note: note.trim() || `อัปเดตเวอร์ชัน V${nextVer}`,
+      size_label: target.size,
+    });
     setState((prev) => ({
       ...prev,
       files: prev.files.map((f) => {
         if (f.id !== fileId) return f;
-        const nextVer = f.currentVersion + 1;
         return {
           ...f,
           currentVersion: nextVer,
-          uploadedById: prev.currentUserId,
-          uploadedAt: "14 ธ.ค. 2026",
+          uploadedById: currentUser.id,
+          uploadedAt: ts,
           versions: [
             {
               version: nextVer,
-              uploadedById: prev.currentUserId,
-              uploadedAt: nowLabel(),
+              uploadedById: currentUser.id,
+              uploadedAt: ts,
               note: note.trim() || `อัปเดตเวอร์ชัน V${nextVer}`,
               size: f.size,
             },
@@ -1257,8 +1373,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       title: title.trim(),
       category,
       departmentId,
-      authorId: state.currentUserId,
-      updatedAt: "14 ธ.ค. 2026",
+      authorId: currentUser.id,
+      updatedAt: nowLabel(),
       readTime: "3 นาที",
       summary: summary.trim(),
       sections: [{ heading: "รายละเอียดขั้นตอนการทำงาน", body: body.trim() }],
@@ -1282,6 +1398,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   };
 
   const markNotificationRead = (id: string) => {
+    void syncUpdate("notifications", { id }, { read: true });
     setState((prev) => ({
       ...prev,
       notifications: prev.notifications.map((n) =>
@@ -1291,20 +1408,13 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   };
 
   const markAllNotificationsRead = () => {
+    state.notifications.forEach((n) => {
+      if (!n.read) void syncUpdate("notifications", { id: n.id }, { read: true });
+    });
     setState((prev) => ({
       ...prev,
       notifications: prev.notifications.map((n) => ({ ...n, read: true })),
     }));
-  };
-
-  const resetDemoData = () => {
-    const fresh = getInitialState();
-    setState(fresh);
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(fresh));
-    } catch {
-      // ignore
-    }
   };
 
   return (
@@ -1313,6 +1423,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         ...state,
         currentUser,
         isHydrated,
+        authLoading,
         supabaseStatus,
         lastSyncedAt,
         authUserEmail,
@@ -1320,7 +1431,6 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         signInWithSupabase,
         signUpWithSupabase,
         signOutSupabase,
-        setCurrentUser,
         updateMemberRole,
         addDepartment,
         createTask,
@@ -1347,7 +1457,6 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         addKnowledgeDoc,
         markNotificationRead,
         markAllNotificationsRead,
-        resetDemoData,
       }}
     >
       {children}
