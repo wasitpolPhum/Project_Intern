@@ -1,13 +1,35 @@
 import type { Metadata } from "next";
-import { Plus_Jakarta_Sans, Noto_Sans_Thai } from "next/font/google";
+import localFont from "next/font/local";
+import { Noto_Sans_Thai } from "next/font/google";
 import "./globals.css";
 import { WorkspaceProvider } from "@/context/WorkspaceContext";
 import { AppShell } from "@/components/AppShell";
 
-const jakarta = Plus_Jakarta_Sans({
-  subsets: ["latin"],
-  variable: "--font-jakarta",
-  weight: ["400", "500", "600", "700", "800"],
+const fcMotorway = localFont({
+  src: [
+    {
+      path: "../../public/fonts/FC Motorway Regular.ttf",
+      weight: "400",
+      style: "normal",
+    },
+    {
+      path: "../../public/fonts/FC Motorway Italic.ttf",
+      weight: "400",
+      style: "italic",
+    },
+    {
+      path: "../../public/fonts/FC Motorway Bold.ttf",
+      weight: "700",
+      style: "normal",
+    },
+    {
+      path: "../../public/fonts/FC Motorway Bold Italic.ttf",
+      weight: "700",
+      style: "italic",
+    },
+  ],
+  variable: "--font-motorway",
+  display: "swap",
 });
 
 const notoThai = Noto_Sans_Thai({
@@ -28,11 +50,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="th" className={`${jakarta.variable} ${notoThai.variable}`}>
+    <html lang="th" className={`${fcMotorway.variable} ${notoThai.variable}`}>
       <body
         style={{
           fontFamily:
-            "var(--font-jakarta), var(--font-thai), system-ui, sans-serif",
+            "var(--font-motorway), var(--font-thai), system-ui, sans-serif",
         }}
       >
         <WorkspaceProvider>

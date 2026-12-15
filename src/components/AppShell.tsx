@@ -12,6 +12,7 @@ import {
   CheckCheck,
   CheckSquare,
   ChevronDown,
+  Database,
   FolderOpen,
   KanbanSquare,
   LayoutDashboard,
@@ -38,6 +39,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     channels,
     tasks,
     notifications,
+    supabaseStatus,
+    lastSyncedAt,
     setCurrentUser,
     markNotificationRead,
     markAllNotificationsRead,
@@ -140,8 +143,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </button>
       </div>
 
-      {/* Org Pill */}
-      <div className="px-4 pt-4">
+      {/* Org & Live Supabase Pill */}
+      <div className="space-y-2 px-4 pt-4">
         <div className="rounded-xl border border-slate-200/80 bg-slate-50 px-3 py-2.5">
           <div className="flex items-center justify-between">
             <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
@@ -156,6 +159,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {members.length} Members · 5 Departments
           </p>
         </div>
+
+        <Link
+          href="/settings"
+          onClick={() => setMobileOpen(false)}
+          className="flex items-center justify-between rounded-xl border border-emerald-200/80 bg-emerald-50/70 px-3 py-2 text-[11px] font-semibold text-emerald-800 transition hover:bg-emerald-100/70"
+        >
+          <span className="flex items-center gap-1.5">
+            <Database className="h-3.5 w-3.5 text-emerald-600" />
+            <span>
+              {supabaseStatus === "connected"
+                ? "Supabase Connected"
+                : "Supabase Mode"}
+            </span>
+          </span>
+          <span className="text-[10px] font-bold text-emerald-700">
+            {lastSyncedAt ? `Sync ${lastSyncedAt}` : "Live"}
+          </span>
+        </Link>
       </div>
 
       {/* Nav */}

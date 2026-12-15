@@ -76,6 +76,12 @@ interface WorkspaceContextValue extends WorkspaceState {
   currentUser: Member;
   isHydrated: boolean;
   supabaseStatus: "local" | "connected" | "unseeded";
+  lastSyncedAt: string | null;
+  authUserEmail: string | null;
+  refreshFromSupabase: () => Promise<void>;
+  signInWithSupabase: (email: string, password: string) => Promise<string | null>;
+  signUpWithSupabase: (email: string, password: string, fullName: string) => Promise<string | null>;
+  signOutSupabase: () => Promise<void>;
   setCurrentUser: (userId: string) => void;
   updateMemberRole: (userId: string, role: Role) => void;
   addDepartment: (name: string, shortName: string, description: string, headId: string) => void;
@@ -169,6 +175,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [supabaseStatus, setSupabaseStatus] = useState<
     "local" | "connected" | "unseeded"
   >("local");
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [authUserEmail, setAuthUserEmail] = useState<string | null>(null);
 
   useEffect(() => {
     try {
@@ -187,51 +195,67 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const refreshFromSupabase = async () => {
+    if (!isSupabaseConfigured || !supabase) return;
+    const remote = await fetchWorkspaceFromSupabase();
+    if (remote) {
+      setSupabaseStatus("connected");
+      const now = new Date();
+      setLastSyncedAt(
+        `${String(now.getHours()).padStart(2, "0")}:${String(
+          now.getMinutes()
+        ).padStart(2, "0")}:${String(now.getSeconds()).padStart(2, "0")}`
+      );
+      setState((prev) => ({
+        ...prev,
+        ...(remote.members ? { members: remote.members } : {}),
+        ...(remote.departments ? { departments: remote.departments } : {}),
+        ...(remote.tasks ? { tasks: remote.tasks } : {}),
+        ...(remote.channels ? { channels: remote.channels } : {}),
+        ...(remote.messages ? { messages: remote.messages } : {}),
+        ...(remote.files ? { files: remote.files } : {}),
+        ...(remote.announcements ? { announcements: remote.announcements } : {}),
+        ...(remote.calendarEvents ? { calendarEvents: remote.calendarEvents } : {}),
+        ...(remote.knowledgeDocs ? { knowledgeDocs: remote.knowledgeDocs } : {}),
+        ...(remote.projectArchives ? { projectArchives: remote.projectArchives } : {}),
+        ...(remote.notifications ? { notifications: remote.notifications } : {}),
+        ...(remote.activityLogs ? { activityLogs: remote.activityLogs } : {}),
+      }));
+    } else {
+      setSupabaseStatus("unseeded");
+    }
+  };
+
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) return;
     let active = true;
 
-    const hydrateRemote = async () => {
-      const remote = await fetchWorkspaceFromSupabase();
-      if (!active) return;
-      if (remote) {
-        setSupabaseStatus("connected");
-        setState((prev) => ({
-          ...prev,
-          ...(remote.members ? { members: remote.members } : {}),
-          ...(remote.departments ? { departments: remote.departments } : {}),
-          ...(remote.tasks ? { tasks: remote.tasks } : {}),
-          ...(remote.channels ? { channels: remote.channels } : {}),
-          ...(remote.messages ? { messages: remote.messages } : {}),
-          ...(remote.files ? { files: remote.files } : {}),
-          ...(remote.announcements ? { announcements: remote.announcements } : {}),
-          ...(remote.calendarEvents ? { calendarEvents: remote.calendarEvents } : {}),
-          ...(remote.notifications ? { notifications: remote.notifications } : {}),
-          ...(remote.activityLogs ? { activityLogs: remote.activityLogs } : {}),
-        }));
-      } else {
-        setSupabaseStatus("unseeded");
+    const init = async () => {
+      await refreshFromSupabase();
+      const { data } = await supabase!.auth.getUser();
+      if (active && data.user?.email) {
+        setAuthUserEmail(data.user.email);
       }
     };
 
-    hydrateRemote();
+    void init();
 
     const channel = supabase
       .channel("workspace-realtime")
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "tasks" },
-        () => hydrateRemote()
+        () => void refreshFromSupabase()
       )
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "messages" },
-        () => hydrateRemote()
+        () => void refreshFromSupabase()
       )
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "announcements" },
-        () => hydrateRemote()
+        () => void refreshFromSupabase()
       )
       .subscribe();
 
@@ -240,6 +264,42 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       supabase?.removeChannel(channel);
     };
   }, []);
+
+  const signInWithSupabase = async (
+    email: string,
+    password: string
+  ): Promise<string | null> => {
+    if (!supabase) return "Supabase ยังไม่ได้ตั้งค่า";
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email,
+      password,
+    });
+    if (error) return error.message;
+    setAuthUserEmail(data.user?.email ?? email);
+    return null;
+  };
+
+  const signUpWithSupabase = async (
+    email: string,
+    password: string,
+    fullName: string
+  ): Promise<string | null> => {
+    if (!supabase) return "Supabase ยังไม่ได้ตั้งค่า";
+    const { data, error } = await supabase.auth.signUp({
+      email,
+      password,
+      options: { data: { full_name: fullName } },
+    });
+    if (error) return error.message;
+    setAuthUserEmail(data.user?.email ?? email);
+    return null;
+  };
+
+  const signOutSupabase = async () => {
+    if (!supabase) return;
+    await supabase.auth.signOut();
+    setAuthUserEmail(null);
+  };
 
   useEffect(() => {
     if (!isHydrated) return;
@@ -515,6 +575,15 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 
   const addSubtask = (taskId: string, title: string) => {
     if (!title.trim()) return;
+    const newId = `st-${Date.now()}`;
+    const target = state.tasks.find((t) => t.id === taskId);
+    void syncInsert("task_subtasks", {
+      id: newId,
+      task_id: taskId,
+      title: title.trim(),
+      done: false,
+      sort_order: (target?.subtasks.length ?? 0) + 1,
+    });
     setState((prev) => ({
       ...prev,
       tasks: prev.tasks.map((t) =>
@@ -523,7 +592,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
               ...t,
               subtasks: [
                 ...t.subtasks,
-                { id: `st-${Date.now()}`, title: title.trim(), done: false },
+                { id: newId, title: title.trim(), done: false },
               ],
             }
           : t
@@ -532,6 +601,10 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   };
 
   const toggleMyDay = (taskId: string) => {
+    const cur = state.tasks.find((t) => t.id === taskId);
+    if (cur) {
+      void syncUpdate("tasks", { id: taskId }, { is_my_day: !cur.isMyDay });
+    }
     setState((prev) => ({
       ...prev,
       tasks: prev.tasks.map((t) =>
@@ -542,8 +615,17 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 
   const addTaskComment = (taskId: string, content: string) => {
     if (!content.trim()) return;
+    const commentId = `c-${Date.now()}`;
+    const createdAt = nowLabel();
+    const target = state.tasks.find((t) => t.id === taskId);
+    void syncInsert("task_comments", {
+      id: commentId,
+      task_id: taskId,
+      author_id: state.currentUserId,
+      content: content.trim(),
+      created_at_label: createdAt,
+    });
     setState((prev) => {
-      const target = prev.tasks.find((t) => t.id === taskId);
       return {
         ...prev,
         tasks: prev.tasks.map((t) =>
@@ -553,10 +635,10 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
                 comments: [
                   ...t.comments,
                   {
-                    id: `c-${Date.now()}`,
+                    id: commentId,
                     authorId: prev.currentUserId,
                     content: content.trim(),
-                    createdAt: nowLabel(),
+                    createdAt,
                   },
                 ],
               }
@@ -569,7 +651,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
             actorId: prev.currentUserId,
             action: "แสดงความคิดเห็นในงาน",
             detail: `${target?.code ?? ""} · "${content.trim().slice(0, 48)}"`,
-            timestamp: nowLabel(),
+            timestamp: createdAt,
           },
           ...prev.activityLogs,
         ],
@@ -579,40 +661,94 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 
   const submitTaskWork = (taskId: string, fileName: string, notes: string) => {
     if (!fileName.trim()) return;
+    const target = state.tasks.find((t) => t.id === taskId);
+    if (!target) return;
+    const nextVer = target.submissions.length + 1;
+    const subId = `sub-${Date.now()}`;
+    const fileId = `file-${Date.now()}`;
+    const logId = `log-${Date.now()}`;
+    const submittedAt = `14 ธ.ค. 2026 · ${nowLabel().replace("วันนี้ ", "")}`;
+    const dept = state.departments.find((d) => d.id === target.departmentId);
+    const folderMap: Record<string, WorkspaceFile["folder"]> = {
+      "dept-mkt": "02. Marketing",
+      "dept-des": "03. Design",
+      "dept-fin": "04. Finance",
+      "dept-ops": "05. Operations",
+    };
+    const folder = folderMap[target.departmentId] ?? "06. Projects";
+    const fileType = fileName.endsWith(".xlsx")
+      ? "xlsx"
+      : fileName.endsWith(".docx")
+      ? "docx"
+      : fileName.endsWith(".png")
+      ? "png"
+      : "pdf";
+
+    void syncInsert("submissions", {
+      id: subId,
+      task_id: taskId,
+      version: nextVer,
+      submitted_by_id: state.currentUserId,
+      submitted_at_label: submittedAt,
+      file_name: fileName.trim(),
+      notes: notes.trim() || `ส่งงานเวอร์ชัน ${nextVer}`,
+      status: "Pending Review",
+    });
+    void syncUpdate(
+      "tasks",
+      { id: taskId },
+      { status: "Pending Review", attachment_count: target.attachmentCount + 1 }
+    );
+    void syncInsert("files", {
+      id: fileId,
+      workspace_id: "ws-main",
+      name: fileName.trim(),
+      folder,
+      file_type: fileType,
+      size_label: "2.4 MB",
+      department_id: target.departmentId,
+      task_id: taskId,
+      uploaded_by_id: state.currentUserId,
+      uploaded_at_label: "14 ธ.ค. 2026",
+      current_version: nextVer,
+      description: `ไฟล์ส่งงานสำหรับ ${target.code} (${dept?.name ?? ""})`,
+    });
+    void syncInsert("file_versions", {
+      id: `fv-${Date.now()}`,
+      file_id: fileId,
+      version: nextVer,
+      uploaded_by_id: state.currentUserId,
+      uploaded_at_label: nowLabel(),
+      note: notes.trim() || `ส่งงาน ${target.code} V${nextVer}`,
+      size_label: "2.4 MB",
+    });
+    void syncInsert("activity_logs", {
+      id: logId,
+      workspace_id: "ws-main",
+      task_id: taskId,
+      actor_id: state.currentUserId,
+      action: `ส่งงานเวอร์ชัน V${nextVer}`,
+      detail: `${target.code} · ${fileName.trim()} → รอตรวจสอบ`,
+      timestamp_label: nowLabel(),
+    });
+
     setState((prev) => {
-      const target = prev.tasks.find((t) => t.id === taskId);
-      if (!target) return prev;
-      const nextVer = target.submissions.length + 1;
       const newSubmission = {
-        id: `sub-${Date.now()}`,
+        id: subId,
         version: nextVer,
         submittedById: prev.currentUserId,
-        submittedAt: `14 ธ.ค. 2026 · ${nowLabel().replace("วันนี้ ", "")}`,
+        submittedAt,
         fileName: fileName.trim(),
         notes: notes.trim() || `ส่งงานเวอร์ชัน ${nextVer}`,
         status: "Pending Review" as const,
         revisionItems: [],
       };
 
-      const dept = prev.departments.find((d) => d.id === target.departmentId);
-      const folderMap: Record<string, WorkspaceFile["folder"]> = {
-        "dept-mkt": "02. Marketing",
-        "dept-des": "03. Design",
-        "dept-fin": "04. Finance",
-        "dept-ops": "05. Operations",
-      };
-
       const newFile: WorkspaceFile = {
-        id: `file-${Date.now()}`,
+        id: fileId,
         name: fileName.trim(),
-        folder: folderMap[target.departmentId] ?? "06. Projects",
-        fileType: fileName.endsWith(".xlsx")
-          ? "xlsx"
-          : fileName.endsWith(".docx")
-          ? "docx"
-          : fileName.endsWith(".png")
-          ? "png"
-          : "pdf",
+        folder,
+        fileType,
         size: "2.4 MB",
         departmentId: target.departmentId,
         taskId,
@@ -646,7 +782,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         files: [newFile, ...prev.files],
         activityLogs: [
           {
-            id: `log-${Date.now()}`,
+            id: logId,
             taskId,
             actorId: prev.currentUserId,
             action: `ส่งงานเวอร์ชัน V${nextVer}`,
@@ -678,20 +814,44 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     comment: string,
     revisionLabels: string[] = []
   ) => {
+    const target = state.tasks.find((t) => t.id === taskId);
+    if (!target) return;
+    const revItems: RevisionItem[] = revisionLabels
+      .filter((l) => l.trim().length > 0)
+      .map((label, idx) => ({
+        id: `rev-${Date.now()}-${idx}`,
+        label: label.trim(),
+        resolved: false,
+      }));
+    const nextTaskStatus: TaskStatus =
+      decision === "Approved" ? "Completed" : "Revision Required";
+
+    void syncUpdate(
+      "submissions",
+      { id: submissionId },
+      {
+        status: decision,
+        reviewer_id: state.currentUserId,
+        review_comment: comment.trim(),
+        reviewed_at_label: nowLabel(),
+      }
+    );
+    void syncUpdate("tasks", { id: taskId }, { status: nextTaskStatus });
+    if (decision === "Approved") {
+      target.subtasks.forEach((s) => {
+        void syncUpdate("task_subtasks", { id: s.id }, { done: true });
+      });
+    }
+    revItems.forEach((ri) => {
+      void syncInsert("revision_items", {
+        id: ri.id,
+        submission_id: submissionId,
+        label: ri.label,
+        resolved: false,
+      });
+    });
+
     setState((prev) => {
-      const target = prev.tasks.find((t) => t.id === taskId);
-      if (!target) return prev;
-      const revItems: RevisionItem[] = revisionLabels
-        .filter((l) => l.trim().length > 0)
-        .map((label, idx) => ({
-          id: `rev-${Date.now()}-${idx}`,
-          label: label.trim(),
-          resolved: false,
-        }));
-
-      const nextTaskStatus: TaskStatus =
-        decision === "Approved" ? "Completed" : "Revision Required";
-
       return {
         ...prev,
         tasks: prev.tasks.map((t) =>
@@ -754,6 +914,13 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     submissionId: string,
     itemId: string
   ) => {
+    const curItem = state.tasks
+      .find((t) => t.id === taskId)
+      ?.submissions.find((s) => s.id === submissionId)
+      ?.revisionItems.find((ri) => ri.id === itemId);
+    if (curItem) {
+      void syncUpdate("revision_items", { id: itemId }, { resolved: !curItem.resolved });
+    }
     setState((prev) => ({
       ...prev,
       tasks: prev.tasks.map((t) =>
@@ -997,6 +1164,29 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         ...prev.activityLogs,
       ],
     }));
+    void syncInsert("files", {
+      id: newFile.id,
+      workspace_id: "ws-main",
+      name: newFile.name,
+      folder: newFile.folder,
+      file_type: newFile.fileType,
+      size_label: newFile.size,
+      department_id: newFile.departmentId,
+      task_id: newFile.taskId ?? null,
+      uploaded_by_id: newFile.uploadedById,
+      uploaded_at_label: newFile.uploadedAt,
+      current_version: 1,
+      description: newFile.description,
+    });
+    void syncInsert("file_versions", {
+      id: `fv-${Date.now()}`,
+      file_id: newFile.id,
+      version: 1,
+      uploaded_by_id: newFile.uploadedById,
+      uploaded_at_label: nowLabel(),
+      note: "อัปโหลดครั้งแรก",
+      size_label: newFile.size,
+    });
   };
 
   const uploadFileVersion = (fileId: string, note: string) => {
@@ -1044,6 +1234,15 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       ...prev,
       calendarEvents: [...prev.calendarEvents, ev],
     }));
+    void syncInsert("calendar_events", {
+      id: ev.id,
+      workspace_id: "ws-main",
+      title: ev.title,
+      event_date: ev.date,
+      event_time: ev.time,
+      event_type: ev.type,
+      department_id: ev.departmentId,
+    });
   };
 
   const addKnowledgeDoc = (
@@ -1068,6 +1267,18 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       ...prev,
       knowledgeDocs: [doc, ...prev.knowledgeDocs],
     }));
+    void syncInsert("knowledge_documents", {
+      id: doc.id,
+      workspace_id: "ws-main",
+      title: doc.title,
+      category: doc.category,
+      department_id: doc.departmentId,
+      author_id: doc.authorId,
+      updated_at_label: doc.updatedAt,
+      read_time: doc.readTime,
+      summary: doc.summary,
+      sections_json: doc.sections,
+    });
   };
 
   const markNotificationRead = (id: string) => {
@@ -1103,6 +1314,12 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         currentUser,
         isHydrated,
         supabaseStatus,
+        lastSyncedAt,
+        authUserEmail,
+        refreshFromSupabase,
+        signInWithSupabase,
+        signUpWithSupabase,
+        signOutSupabase,
         setCurrentUser,
         updateMemberRole,
         addDepartment,

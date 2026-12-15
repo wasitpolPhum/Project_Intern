@@ -294,19 +294,26 @@ INSERT INTO storage.buckets (id, name, public)
 VALUES ('workspace-files', 'workspace-files', FALSE)
 ON CONFLICT (id) DO NOTHING;
 
--- Enable Row Level Security (RLS)
+-- Enable Row Level Security (RLS) on all public tables
 ALTER TABLE public.workspaces ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.workspace_members ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.departments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.department_members ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.task_assignees ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.task_subtasks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.task_comments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.submissions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.revision_items ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.channels ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.channel_members ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.files ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.file_versions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.announcements ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.announcement_reads ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.announcement_comments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.calendar_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.knowledge_documents ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.project_archives ENABLE ROW LEVEL SECURITY;
@@ -319,10 +326,12 @@ DECLARE
   tbl TEXT;
 BEGIN
   FOREACH tbl IN ARRAY ARRAY[
-    'workspaces', 'profiles', 'departments', 'tasks', 'task_subtasks',
-    'task_comments', 'submissions', 'revision_items', 'channels', 'messages',
-    'files', 'announcements', 'calendar_events', 'knowledge_documents',
-    'project_archives', 'notifications', 'activity_logs'
+    'workspaces', 'profiles', 'workspace_members', 'departments', 'department_members',
+    'tasks', 'task_assignees', 'task_subtasks', 'task_comments', 'submissions',
+    'revision_items', 'channels', 'channel_members', 'messages', 'files',
+    'file_versions', 'announcements', 'announcement_reads', 'announcement_comments',
+    'calendar_events', 'knowledge_documents', 'project_archives',
+    'notifications', 'activity_logs'
   ]
   LOOP
     EXECUTE format('DROP POLICY IF EXISTS "Allow workspace access" ON public.%I;', tbl);
@@ -346,4 +355,23 @@ BEGIN
       NULL;
     END;
   END LOOP;
+END $$;
+
+-- Grant Data API access to anon & authenticated roles (RLS still enforces row-level control)
+GRANT USAGE ON SCHEMA public TO anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO anon, authenticated;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO anon, authenticated;
+
+-- Storage policies for workspace-files bucket
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects' AND policyname = 'Allow workspace-files access'
+  ) THEN
+    CREATE POLICY "Allow workspace-files access" ON storage.objects
+      FOR ALL TO anon, authenticated
+      USING (bucket_id = 'workspace-files')
+      WITH CHECK (bucket_id = 'workspace-files');
+  END IF;
 END $$;

@@ -6,8 +6,10 @@ import {
   Channel,
   ChatMessage,
   Department,
+  KnowledgeDoc,
   Member,
   NotificationItem,
+  ProjectArchive,
   Task,
   WorkspaceFile,
 } from "@/types/workspace";
@@ -21,8 +23,99 @@ export interface SupabaseHydrationPayload {
   files?: WorkspaceFile[];
   announcements?: Announcement[];
   calendarEvents?: CalendarEvent[];
+  knowledgeDocs?: KnowledgeDoc[];
+  projectArchives?: ProjectArchive[];
   notifications?: NotificationItem[];
   activityLogs?: ActivityLog[];
+}
+
+export interface SupabaseLiveStats {
+  latencyMs: number;
+  counts: {
+    profiles: number;
+    departments: number;
+    tasks: number;
+    messages: number;
+    files: number;
+    announcements: number;
+    activityLogs: number;
+  };
+  recentTasks: Array<{ id: string; code: string; title: string; status: string }>;
+  error?: string;
+}
+
+export async function getSupabaseLiveStats(): Promise<SupabaseLiveStats | null> {
+  if (!supabase) return null;
+  const start = performance.now();
+  try {
+    const [p, d, t, m, f, a, l, recent] = await Promise.all([
+      supabase.from("profiles").select("*", { count: "exact", head: true }),
+      supabase.from("departments").select("*", { count: "exact", head: true }),
+      supabase.from("tasks").select("*", { count: "exact", head: true }),
+      supabase.from("messages").select("*", { count: "exact", head: true }),
+      supabase.from("files").select("*", { count: "exact", head: true }),
+      supabase.from("announcements").select("*", { count: "exact", head: true }),
+      supabase.from("activity_logs").select("*", { count: "exact", head: true }),
+      supabase
+        .from("tasks")
+        .select("id, code, title, status")
+        .order("created_at", { ascending: false })
+        .limit(5),
+    ]);
+
+    const firstError =
+      p.error || d.error || t.error || m.error || f.error || a.error || l.error;
+    if (firstError) {
+      return {
+        latencyMs: Math.round(performance.now() - start),
+        counts: {
+          profiles: 0,
+          departments: 0,
+          tasks: 0,
+          messages: 0,
+          files: 0,
+          announcements: 0,
+          activityLogs: 0,
+        },
+        recentTasks: [],
+        error: firstError.message,
+      };
+    }
+
+    return {
+      latencyMs: Math.round(performance.now() - start),
+      counts: {
+        profiles: p.count ?? 0,
+        departments: d.count ?? 0,
+        tasks: t.count ?? 0,
+        messages: m.count ?? 0,
+        files: f.count ?? 0,
+        announcements: a.count ?? 0,
+        activityLogs: l.count ?? 0,
+      },
+      recentTasks: (recent.data ?? []) as Array<{
+        id: string;
+        code: string;
+        title: string;
+        status: string;
+      }>,
+    };
+  } catch (err) {
+    return {
+      latencyMs: Math.round(performance.now() - start),
+      counts: {
+        profiles: 0,
+        departments: 0,
+        tasks: 0,
+        messages: 0,
+        files: 0,
+        announcements: 0,
+        activityLogs: 0,
+      },
+      recentTasks: [],
+      error: err instanceof Error ? err.message : "Unknown connection error",
+    };
+  }
 }
 
 export async function fetchWorkspaceFromSupabase(): Promise<SupabaseHydrationPayload | null> {
@@ -48,6 +141,8 @@ export async function fetchWorkspaceFromSupabase(): Promise<SupabaseHydrationPay
       annReadsRes,
       annCommentsRes,
       eventsRes,
+      kbRes,
+      archRes,
       notiRes,
       logsRes,
     ] = await Promise.all([
@@ -69,6 +164,8 @@ export async function fetchWorkspaceFromSupabase(): Promise<SupabaseHydrationPay
       supabase.from("announcement_reads").select("*"),
       supabase.from("announcement_comments").select("*"),
       supabase.from("calendar_events").select("*"),
+      supabase.from("knowledge_documents").select("*"),
+      supabase.from("project_archives").select("*"),
       supabase.from("notifications").select("*").order("created_at", { ascending: false }),
       supabase.from("activity_logs").select("*").order("created_at", { ascending: false }),
     ]);
@@ -254,6 +351,34 @@ export async function fetchWorkspaceFromSupabase(): Promise<SupabaseHydrationPay
       taskId: e.task_id ?? undefined,
     }));
 
+    const knowledgeDocs: KnowledgeDoc[] = (kbRes.data ?? []).map((k) => ({
+      id: k.id,
+      title: k.title,
+      category: k.category,
+      departmentId: k.department_id,
+      authorId: k.author_id,
+      updatedAt: k.updated_at_label,
+      readTime: k.read_time,
+      summary: k.summary,
+      sections: Array.isArray(k.sections_json) ? k.sections_json : [],
+    }));
+
+    const projectArchives: ProjectArchive[] = (archRes.data ?? []).map((p) => ({
+      id: p.id,
+      projectName: p.project_name,
+      departmentId: p.department_id,
+      startDate: p.start_date,
+      completedDate: p.completed_date,
+      leadId: p.lead_id,
+      memberIds: p.member_ids ?? [],
+      totalTasks: p.total_tasks ?? 0,
+      completedTasks: p.completed_tasks ?? 0,
+      summary: p.summary,
+      keyDecisions: p.key_decisions ?? [],
+      deliverables: p.deliverables ?? [],
+      chatHighlights: p.chat_highlights ?? [],
+    }));
+
     const notifications: NotificationItem[] = (notiRes.data ?? []).map((n) => ({
       id: n.id,
       title: n.title,
@@ -282,6 +407,8 @@ export async function fetchWorkspaceFromSupabase(): Promise<SupabaseHydrationPay
       files: files.length ? files : undefined,
       announcements: announcements.length ? announcements : undefined,
       calendarEvents: calendarEvents.length ? calendarEvents : undefined,
+      knowledgeDocs: knowledgeDocs.length ? knowledgeDocs : undefined,
+      projectArchives: projectArchives.length ? projectArchives : undefined,
       notifications: notifications.length ? notifications : undefined,
       activityLogs: activityLogs.length ? activityLogs : undefined,
     };

@@ -122,6 +122,56 @@ ON CONFLICT (id) DO NOTHING;
 -- Calendar Events
 INSERT INTO public.calendar_events (id, workspace_id, title, event_date, event_time, event_type, department_id, task_id) VALUES
   ('ev-1', 'ws-main', 'Deadline: รายงานประจำเดือน (TASK-103)', '2026-12-15', '17:00', 'deadline', 'dept-ops', 'task-3'),
+  ('ev-2', 'ws-main', 'Deadline: งบประมาณ Townhall (TASK-104)', '2026-12-15', '18:00', 'deadline', 'dept-fin', 'task-4'),
   ('ev-3', 'ws-main', 'Deadline: โปสเตอร์กิจกรรม V2 (TASK-101)', '2026-12-16', '16:00', 'deadline', 'dept-des', 'task-1'),
-  ('ev-5', 'ws-main', 'Annual Townhall & Networking 2026', '2026-12-18', '14:00', 'event', 'dept-mkt', NULL)
+  ('ev-4', 'ws-main', 'ประชุมตรวจความพร้อมทุกแผนก', '2026-12-17', '10:30', 'meeting', 'dept-ops', NULL),
+  ('ev-5', 'ws-main', 'Annual Townhall & Networking 2026', '2026-12-18', '14:00', 'event', 'dept-mkt', NULL),
+  ('ev-6', 'ws-main', 'Deadline: แคมเปญ Q4 (TASK-102)', '2026-12-18', '17:00', 'deadline', 'dept-mkt', 'task-2'),
+  ('ev-7', 'ws-main', 'Deadline: Security & Backup (TASK-105)', '2026-12-20', '17:00', 'deadline', 'dept-it', 'task-5')
+ON CONFLICT (id) DO NOTHING;
+
+-- Channel Members
+INSERT INTO public.channel_members (channel_id, user_id) VALUES
+  ('ch-general', 'u-phum'), ('ch-general', 'u-nadia'), ('ch-general', 'u-tawan'), ('ch-general', 'u-ploy'), ('ch-general', 'u-khao'), ('ch-general', 'u-mali'), ('ch-general', 'u-ton'), ('ch-general', 'u-newbie'),
+  ('ch-mkt', 'u-phum'), ('ch-mkt', 'u-ton'), ('ch-mkt', 'u-nadia'),
+  ('ch-des', 'u-nadia'), ('ch-des', 'u-mali'), ('ch-des', 'u-newbie'), ('ch-des', 'u-phum'),
+  ('ch-ops', 'u-tawan'), ('ch-ops', 'u-phum'), ('ch-ops', 'u-newbie'),
+  ('ch-fin', 'u-ploy'), ('ch-fin', 'u-phum'), ('ch-fin', 'u-tawan'),
+  ('ch-task-1', 'u-phum'), ('ch-task-1', 'u-nadia'), ('ch-task-1', 'u-mali')
+ON CONFLICT (channel_id, user_id) DO NOTHING;
+
+-- Task Comments
+INSERT INTO public.task_comments (id, task_id, author_id, content, created_at_label) VALUES
+  ('c-1', 'task-1', 'u-phum', 'ส่งบรีฟและข้อความหลักให้แล้วนะครับ รบกวนเน้นหัวข้อให้เด่นบนมือถือด้วย', '10 ธ.ค. 10:20'),
+  ('c-2', 'task-1', 'u-nadia', 'รับทราบค่ะ อัปโหลด Draft V1 ให้ตรวจแล้วนะคะ', '12 ธ.ค. 16:40'),
+  ('c-31', 'task-3', 'u-tawan', 'อัปโหลดฉบับสมบูรณ์ V1 รอ Admin ตรวจสอบก่อนส่งประชุมพรุ่งนี้ครับ', '14 ธ.ค. 10:05')
+ON CONFLICT (id) DO NOTHING;
+
+-- File Versions
+INSERT INTO public.file_versions (id, file_id, version, uploaded_by_id, uploaded_at_label, note, size_label) VALUES
+  ('fv-1', 'file-1', 1, 'u-mali', '12 ธ.ค. 2026 · 16:35', 'ร่างแรกโทน Navy-Gold พร้อม QR Code', '3.4 MB'),
+  ('fv-2', 'file-2', 2, 'u-nadia', '11 ธ.ค. 2026 · 13:00', 'อัปเดตชุดสี Navy UI และตัวอย่างเทมเพลตโปสเตอร์', '4.8 MB'),
+  ('fv-3', 'file-2', 1, 'u-nadia', '01 ต.ค. 2026 · 10:00', 'เวอร์ชันเริ่มต้นปี 2026', '4.1 MB')
+ON CONFLICT (id) DO NOTHING;
+
+-- Knowledge Base & Project Archives
+INSERT INTO public.knowledge_documents (id, workspace_id, title, category, department_id, author_id, updated_at_label, read_time, summary, sections_json) VALUES
+  ('kb-1', 'ws-main', 'SOP การสั่งงานข้ามแผนกและการตรวจรับงาน (Cross-Department Workflow)', 'SOP', 'dept-ops', 'u-tawan', '12 ธ.ค. 2026', '4 นาที', 'ขั้นตอนมาตรฐานตั้งแต่การสร้างงาน แตก Checklist การส่งงาน V1/V2 ไปจนถึงการอนุมัติปิดงาน', '[{"heading":"1. การสร้างงานและกำหนด Checklist","body":"ผู้สั่งงานต้องระบุชื่องาน แผนกที่รับผิดชอบ กำหนดส่ง และแตก Checklist ย่อยอย่างน้อย 3 ขั้นตอน"},{"heading":"2. Progress 100% กับ Completed","body":"เมื่อทำ Checklist ครบ 100% ให้กดส่งงานเพื่อเปลี่ยนสถานะเป็น Pending Review และจะปิดงานเมื่อได้รับการอนุมัติ"}]'::jsonb),
+  ('kb-2', 'ws-main', 'คู่มือสมาชิกใหม่: เริ่มต้นใช้งาน WORKSPACE ใน 5 นาที', 'Onboarding', 'dept-ops', 'u-phum', '10 ธ.ค. 2026', '5 นาที', 'แนะนำวิธีดูงานของตัวเอง ช่องแชทถาวร ค้นหาเอกสารเก่า และศึกษาประวัติโครงการที่ปิดไปแล้ว', '[{"heading":"ไม่ใช้กลุ่ม LINE ย่อยแล้วคุยกันที่ไหน?","body":"ใช้ห้องประจำแผนกใน Chat & Channels สำหรับเรื่องทั่วไป และคุยเรื่องงานเฉพาะชิ้นใน Task Discussion"}]'::jsonb)
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO public.project_archives (id, workspace_id, project_name, department_id, start_date, completed_date, lead_id, member_ids, total_tasks, completed_tasks, summary, key_decisions, deliverables, chat_highlights) VALUES
+  ('arch-1', 'ws-main', 'Mid-Year Innovation Expo 2026', 'dept-mkt', '01 มิ.ย. 2026', '15 ส.ค. 2026', 'u-phum', ARRAY['u-phum','u-nadia','u-tawan','u-ploy','u-mali'], 18, 18, 'โครงการจัดงานแสดงนวัตกรรมกลางปี มีผู้เข้าร่วม 420 คน ทำงานร่วมกันครบ 4 แผนก', ARRAY['ใช้ QR Check-in แทนกระดาษ ลดเวลารอเหลือไม่ถึง 30 วินาที'], ARRAY['Expo_KeyVisual_Final_V3.pdf','Expo_Budget_Actual_Summary.xlsx'], ARRAY['Marketing: ยอดลงทะเบียนทะลุเป้า 400 คนก่อนวันงาน 5 วัน'])
+ON CONFLICT (id) DO NOTHING;
+
+-- Notifications & Activity Logs
+INSERT INTO public.notifications (id, user_id, title, body, kind, timestamp_label, read, href) VALUES
+  ('noti-1', 'u-phum', 'งานถูกส่งกลับแก้ไข (Revision Required)', 'Phum ขอให้แก้ไขโปสเตอร์กิจกรรม (TASK-101) จำนวน 3 รายการ', 'review', '15 นาทีที่แล้ว', false, '/tasks?task=task-1'),
+  ('noti-2', 'u-phum', 'มีงานรอตรวจสอบ (Pending Review)', 'Tawan ส่งไฟล์ Monthly_Operations_Report_Dec2026.pdf (TASK-103)', 'task', '1 ชั่วโมงที่แล้ว', false, '/tasks?task=task-3')
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO public.activity_logs (id, workspace_id, task_id, actor_id, action, detail, timestamp_label) VALUES
+  ('log-1', 'ws-main', 'task-3', 'u-tawan', 'ส่งงานเพื่อตรวจสอบ (V1)', 'Monthly_Operations_Report_Dec2026.pdf · สถานะเปลี่ยนเป็น Pending Review', 'วันนี้ 10:00'),
+  ('log-2', 'ws-main', 'task-1', 'u-mali', 'แก้ไขรายการ Revision (1/3)', 'ติ๊กเสร็จสิ้น: เพิ่มวันและสถานที่จัดงานให้ตัวใหญ่ขึ้น', 'วันนี้ 11:15'),
+  ('log-3', 'ws-main', 'task-1', 'u-phum', 'ส่งงานกลับแก้ไข', 'TASK-101 · เปลี่ยนสถานะจาก Pending Review → Revision Required', 'เมื่อวาน 09:30')
 ON CONFLICT (id) DO NOTHING;
