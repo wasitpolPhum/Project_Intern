@@ -3,13 +3,16 @@
 @tailwind utilities;
 
 @layer base {
+  html {
+    font-size: 18px;
+  }
+
   html,
   body {
     @apply bg-[#F8FAFC] text-[#0F172A] antialiased;
     font-family: var(--font-motorway), var(--font-thai), system-ui, sans-serif;
-    font-size: 15px;
-    line-height: 1.6;
-    letter-spacing: 0.01em;
+    line-height: 1.65;
+    letter-spacing: 0.015em;
   }
 
   input,
