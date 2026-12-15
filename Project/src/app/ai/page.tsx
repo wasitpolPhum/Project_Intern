@@ -119,7 +119,7 @@ export default function AIAssistantPage() {
             ? `วันนี้คุณ ${currentUser.name} มีงานที่เกี่ยวข้อง ${myActive.length} รายการครับ:\n\n${lines.join(
                 "\n"
               )}`
-            : `วันนี้คุณ ${currentUser.name} ไม่มีงานค้างครับ 🎉`,
+            : `วันนี้คุณ ${currentUser.name} ไม่มีงานค้างครับ`,
         sources: myActive.slice(0, 3).map((t) => ({
           label: `${t.code} · ${t.title}`,
           href: `/tasks?task=${t.id}`,

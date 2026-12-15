@@ -64,32 +64,32 @@ function TaskBoardInner() {
       {/* Header */}
       <div className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-card lg:flex-row lg:items-center">
         <div>
-          <p className="text-xs font-semibold text-slate-400">
-            Workspace &gt; Management &gt; All Tasks
+          <p className="text-xs font-semibold text-blue-600">
+            จัดการงานและส่งตรวจ
           </p>
-          <h1 className="mt-0.5 text-xl font-extrabold text-slate-900">
-            Task Board & Progress Center
+          <h1 className="mt-0.5 text-2xl font-bold text-slate-900">
+            บอร์ดงานและติดตามความคืบหน้า
           </h1>
-          <p className="text-xs text-slate-500">
+          <p className="text-sm text-slate-500">
             ติดตามงานข้ามแผนก พร้อม Checklist % ความคืบหน้า และการส่งตรวจงาน
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
           <div className="relative">
-            <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
+            <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Find task..."
-              className="w-48 rounded-xl border border-slate-200 bg-slate-50 py-2 pl-8 pr-3 text-xs outline-none focus:border-blue-600 focus:bg-white sm:w-60"
+              placeholder="ค้นหางาน..."
+              className="w-48 rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-sm outline-none focus:border-blue-600 focus:bg-white sm:w-60"
             />
           </div>
 
           <select
             value={deptFilter}
             onChange={(e) => setDeptFilter(e.target.value)}
-            className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 outline-none"
+            className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 outline-none"
           >
             <option value="all">ทุกแผนก ({tasks.length})</option>
             {departments.map((d) => (
@@ -101,9 +101,9 @@ function TaskBoardInner() {
 
           <button
             onClick={() => setCreateOpen(true)}
-            className="flex items-center gap-1.5 rounded-xl bg-[#1E3A8A] px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-blue-800"
+            className="flex items-center gap-1.5 rounded-xl bg-[#1E3A8A] px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-800"
           >
-            <Plus className="h-3.5 w-3.5" />
+            <Plus className="h-4 w-4" />
             <span>สร้างงาน</span>
           </button>
         </div>
