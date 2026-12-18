@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS public.departments (
   short_name TEXT NOT NULL,
   description TEXT,
   category TEXT NOT NULL DEFAULT 'ทั่วไป',
+  join_code TEXT UNIQUE,
   color TEXT NOT NULL DEFAULT '#2563EB',
   badge_bg TEXT NOT NULL DEFAULT 'bg-blue-50',
   badge_text TEXT NOT NULL DEFAULT 'text-blue-700',

@@ -29,6 +29,7 @@ export interface Department {
   shortName: string;
   description: string;
   category?: string;
+  joinCode?: string;
   color: string;
   badgeBg: string;
   badgeText: string;

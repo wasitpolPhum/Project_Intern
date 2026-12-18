@@ -8,6 +8,7 @@ import {
   syncDelete,
   syncInsert,
   syncUpdate,
+  syncUpsert,
 } from "@/lib/supabaseService";
 import {
   ActivityLog,
@@ -83,7 +84,8 @@ interface WorkspaceContextValue extends WorkspaceState {
     description: string,
     headId: string,
     category?: string,
-    color?: string
+    color?: string,
+    memberIds?: string[]
   ) => Department;
   updateDepartment: (
     deptId: string,
@@ -93,9 +95,15 @@ interface WorkspaceContextValue extends WorkspaceState {
       description: string;
       category: string;
       color: string;
+      memberIds?: string[];
     }
   ) => void;
   deleteDepartment: (deptId: string) => void;
+  toggleDepartmentMember: (deptId: string, userId: string) => void;
+  joinDepartmentByCode: (
+    code: string
+  ) => Promise<{ ok: boolean; message: string; deptId?: string }>;
+  regenerateJoinCode: (deptId: string) => string;
   createTask: (input: NewTaskInput) => Task;
   updateTaskStatus: (taskId: string, status: TaskStatus) => void;
   toggleSubtask: (taskId: string, subtaskId: string) => void;
@@ -397,21 +405,36 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     }));
   };
 
+  const generateJoinCode = () => {
+    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let code = "TEAM-";
+    for (let i = 0; i < 5; i++) {
+      code += chars[Math.floor(Math.random() * chars.length)];
+    }
+    return code;
+  };
+
   const addDepartment = (
     name: string,
     shortName: string,
     description: string,
     headId: string,
     category = "ทั่วไป",
-    color = "#2563EB"
+    color = "#2563EB",
+    memberIds?: string[]
   ): Department => {
     const newId = `dept-${Date.now()}`;
+    const joinCode = generateJoinCode();
+    const initialMembers = Array.from(
+      new Set([currentUser.id, headId, ...(memberIds ?? [])].filter(Boolean))
+    );
     const dept: Department = {
       id: newId,
       name: name.trim(),
       shortName: (shortName.trim() || name.trim().slice(0, 3)).toUpperCase().slice(0, 5),
       description: description.trim() || "กลุ่มงานที่กำหนดเอง",
       category,
+      joinCode,
       color,
       badgeBg: "bg-blue-50",
       badgeText: "text-blue-700",
@@ -423,7 +446,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       kind: "department",
       departmentId: newId,
       description: `ห้องพูดคุยของกลุ่มงาน ${dept.name}`,
-      memberIds: [headId, currentUser.id].filter(Boolean),
+      memberIds: initialMembers,
       unreadCount: 0,
     };
     void syncInsert("departments", {
@@ -433,23 +456,41 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       short_name: dept.shortName,
       description: dept.description,
       category: dept.category,
+      join_code: joinCode,
       color: dept.color,
       badge_bg: dept.badgeBg,
       badge_text: dept.badgeText,
       head_id: headId || null,
-    });
-    void syncInsert("channels", {
-      id: ch.id,
-      workspace_id: "ws-main",
-      name: ch.name,
-      kind: ch.kind,
-      department_id: dept.id,
-      description: ch.description,
+    }).then(async () => {
+      await syncInsert("channels", {
+        id: ch.id,
+        workspace_id: "ws-main",
+        name: ch.name,
+        kind: ch.kind,
+        department_id: dept.id,
+        description: ch.description,
+      });
+      for (const uid of initialMembers) {
+        await syncUpsert("department_members", {
+          department_id: dept.id,
+          user_id: uid,
+          is_primary: false,
+        });
+        await syncUpsert("channel_members", {
+          channel_id: ch.id,
+          user_id: uid,
+        });
+      }
     });
     setState((prev) => ({
       ...prev,
       departments: [...prev.departments, dept],
       channels: [...prev.channels, ch],
+      members: prev.members.map((m) =>
+        initialMembers.includes(m.id) && !m.departmentIds.includes(newId)
+          ? { ...m, departmentIds: [...m.departmentIds, newId] }
+          : m
+      ),
     }));
     return dept;
   };
@@ -462,12 +503,16 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       description: string;
       category: string;
       color: string;
+      memberIds?: string[];
     }
   ) => {
     const cleanName = patch.name.trim();
     const cleanShort = (patch.shortName.trim() || cleanName.slice(0, 3))
       .toUpperCase()
       .slice(0, 5);
+    const deptChannel = state.channels.find(
+      (c) => c.kind === "department" && c.departmentId === deptId
+    );
     void syncUpdate(
       "departments",
       { id: deptId },
@@ -479,6 +524,38 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         color: patch.color,
       }
     );
+    if (patch.memberIds) {
+      const nextIds = Array.from(new Set(patch.memberIds));
+      state.members.forEach((m) => {
+        const wasIn =
+          m.departmentIds.includes(deptId) || m.primaryDepartmentId === deptId;
+        const shouldBeIn = nextIds.includes(m.id);
+        if (!wasIn && shouldBeIn) {
+          void syncUpsert("department_members", {
+            department_id: deptId,
+            user_id: m.id,
+            is_primary: false,
+          });
+          if (deptChannel) {
+            void syncUpsert("channel_members", {
+              channel_id: deptChannel.id,
+              user_id: m.id,
+            });
+          }
+        } else if (wasIn && !shouldBeIn) {
+          void syncDelete("department_members", {
+            department_id: deptId,
+            user_id: m.id,
+          });
+          if (deptChannel) {
+            void syncDelete("channel_members", {
+              channel_id: deptChannel.id,
+              user_id: m.id,
+            });
+          }
+        }
+      });
+    }
     setState((prev) => ({
       ...prev,
       departments: prev.departments.map((d) =>
@@ -493,6 +570,22 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
             }
           : d
       ),
+      members: patch.memberIds
+        ? prev.members.map((m) => {
+            const shouldBeIn = patch.memberIds!.includes(m.id);
+            const has = m.departmentIds.includes(deptId);
+            if (shouldBeIn && !has) {
+              return { ...m, departmentIds: [...m.departmentIds, deptId] };
+            }
+            if (!shouldBeIn && has) {
+              return {
+                ...m,
+                departmentIds: m.departmentIds.filter((id) => id !== deptId),
+              };
+            }
+            return m;
+          })
+        : prev.members,
     }));
   };
 
@@ -504,6 +597,124 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       tasks: prev.tasks.filter((t) => t.departmentId !== deptId),
       channels: prev.channels.filter((c) => c.departmentId !== deptId),
     }));
+  };
+
+  const toggleDepartmentMember = (deptId: string, userId: string) => {
+    const member = state.members.find((m) => m.id === userId);
+    if (!member) return;
+    const isIn = member.departmentIds.includes(deptId);
+    const deptChannel = state.channels.find(
+      (c) => c.kind === "department" && c.departmentId === deptId
+    );
+    if (isIn) {
+      void syncDelete("department_members", {
+        department_id: deptId,
+        user_id: userId,
+      });
+      if (deptChannel) {
+        void syncDelete("channel_members", {
+          channel_id: deptChannel.id,
+          user_id: userId,
+        });
+      }
+    } else {
+      void syncUpsert("department_members", {
+        department_id: deptId,
+        user_id: userId,
+        is_primary: false,
+      });
+      if (deptChannel) {
+        void syncUpsert("channel_members", {
+          channel_id: deptChannel.id,
+          user_id: userId,
+        });
+      }
+    }
+    setState((prev) => ({
+      ...prev,
+      members: prev.members.map((m) => {
+        if (m.id !== userId) return m;
+        return {
+          ...m,
+          departmentIds: isIn
+            ? m.departmentIds.filter((id) => id !== deptId)
+            : [...m.departmentIds, deptId],
+        };
+      }),
+    }));
+  };
+
+  const joinDepartmentByCode = async (
+    code: string
+  ): Promise<{ ok: boolean; message: string; deptId?: string }> => {
+    const clean = code.trim().toUpperCase();
+    if (!clean) return { ok: false, message: "กรุณากรอกรหัสเข้าร่วมกลุ่ม" };
+
+    let target = state.departments.find(
+      (d) => (d.joinCode ?? "").toUpperCase() === clean
+    );
+    if (!target && supabase) {
+      const { data } = await supabase
+        .from("departments")
+        .select("*")
+        .ilike("join_code", clean)
+        .maybeSingle();
+      if (data) {
+        target = {
+          id: data.id,
+          name: data.name,
+          shortName: data.short_name,
+          description: data.description ?? "",
+          category: data.category ?? "ทั่วไป",
+          joinCode: data.join_code ?? undefined,
+          color: data.color,
+          badgeBg: data.badge_bg,
+          badgeText: data.badge_text,
+          headId: data.head_id ?? "",
+        };
+      }
+    }
+    if (!target) {
+      return { ok: false, message: `ไม่พบกลุ่มที่มีรหัส "${clean}"` };
+    }
+
+    const alreadyIn = currentUser.departmentIds.includes(target.id);
+    if (!alreadyIn) {
+      await syncUpsert("department_members", {
+        department_id: target.id,
+        user_id: currentUser.id,
+        is_primary: false,
+      });
+      const deptChannel = state.channels.find(
+        (c) => c.kind === "department" && c.departmentId === target!.id
+      );
+      if (deptChannel) {
+        await syncUpsert("channel_members", {
+          channel_id: deptChannel.id,
+          user_id: currentUser.id,
+        });
+      }
+      await refreshFromSupabase();
+    }
+    return {
+      ok: true,
+      message: alreadyIn
+        ? `คุณอยู่ในกลุ่ม "${target.name}" อยู่แล้ว`
+        : `เข้าร่วมกลุ่ม "${target.name}" สำเร็จแล้ว`,
+      deptId: target.id,
+    };
+  };
+
+  const regenerateJoinCode = (deptId: string): string => {
+    const nextCode = generateJoinCode();
+    void syncUpdate("departments", { id: deptId }, { join_code: nextCode });
+    setState((prev) => ({
+      ...prev,
+      departments: prev.departments.map((d) =>
+        d.id === deptId ? { ...d, joinCode: nextCode } : d
+      ),
+    }));
+    return nextCode;
   };
 
   const createTask = (input: NewTaskInput): Task => {
@@ -1510,6 +1721,9 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         addDepartment,
         updateDepartment,
         deleteDepartment,
+        toggleDepartmentMember,
+        joinDepartmentByCode,
+        regenerateJoinCode,
         createTask,
         updateTaskStatus,
         toggleSubtask,
