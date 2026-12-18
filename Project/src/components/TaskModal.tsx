@@ -201,7 +201,7 @@ export function TaskModal({ taskId, onClose }: TaskModalProps) {
         </div>
 
         {/* Tabs */}
-        <div className="flex gap-1 border-b border-slate-200 px-6">
+        <div className="flex gap-1 overflow-x-auto whitespace-nowrap border-b border-slate-200 px-4 sm:px-6">
           {[
             { id: "overview", label: "รายละเอียด & Checklist", icon: CheckSquare },
             {

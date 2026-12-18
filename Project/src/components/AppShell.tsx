@@ -283,33 +283,34 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Main Column */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Topbar */}
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-4 border-b border-slate-200 bg-white/95 px-4 backdrop-blur-md sm:px-6">
-          <div className="flex items-center gap-3">
+        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-2 border-b border-slate-200 bg-white/95 px-3 backdrop-blur-md sm:gap-4 sm:px-6">
+          <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
             <button
               onClick={() => setMobileOpen(true)}
-              className="rounded-xl border border-slate-200 p-2 text-slate-600 lg:hidden"
+              aria-label="เปิดเมนู"
+              className="shrink-0 rounded-xl border border-slate-200 p-2 text-slate-600 lg:hidden"
             >
               <Menu className="h-5 w-5" />
             </button>
 
             <button
               onClick={() => setSearchOpen(true)}
-              className="flex w-52 items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm text-slate-500 transition hover:border-blue-300 hover:bg-white sm:w-80 md:w-96"
+              className="flex min-w-0 flex-1 items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-500 transition hover:border-blue-300 hover:bg-white sm:max-w-md sm:px-3.5"
             >
-              <span className="flex items-center gap-2.5 truncate">
-                <Search className="h-4 w-4 text-slate-400" />
-                <span className="truncate">ค้นหางาน แชท ไฟล์ ประกาศ...</span>
+              <span className="flex min-w-0 items-center gap-2 truncate">
+                <Search className="h-4 w-4 shrink-0 text-slate-400" />
+                <span className="truncate">ค้นหางาน แชท ไฟล์...</span>
               </span>
-              <kbd className="hidden rounded border border-slate-200 bg-white px-2 py-0.5 text-xs font-medium text-slate-400 sm:inline">
+              <kbd className="hidden shrink-0 rounded border border-slate-200 bg-white px-2 py-0.5 text-xs font-medium text-slate-400 sm:inline">
                 Ctrl K
               </kbd>
             </button>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex shrink-0 items-center gap-2">
             <Link
               href="/ai"
-              className="hidden items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-sm font-semibold text-blue-700 transition hover:bg-blue-100 sm:flex"
+              className="hidden items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-sm font-semibold text-blue-700 transition hover:bg-blue-100 md:flex"
             >
               <Sparkles className="h-4 w-4" />
               <span>ผู้ช่วย AI</span>
@@ -317,7 +318,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
             <button
               onClick={() => setCreateOpen(true)}
-              className="flex items-center gap-1.5 rounded-xl bg-[#1E3A8A] px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800"
+              className="flex items-center gap-1.5 rounded-xl bg-[#1E3A8A] px-3 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 sm:px-4"
             >
               <Plus className="h-4 w-4" />
               <span className="hidden sm:inline">สร้างงานใหม่</span>
@@ -389,7 +390,40 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </header>
 
         {/* Page Content */}
-        <main className="flex-1 p-5 sm:p-7">{children}</main>
+        <main className="flex-1 p-4 pb-24 sm:p-6 md:pb-7">{children}</main>
+
+        {/* Mobile Bottom Navigation Bar */}
+        <nav className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-slate-200 bg-white/95 px-1 py-1.5 backdrop-blur-md md:hidden">
+          {[
+            { href: "/", label: "ภาพรวม", icon: LayoutDashboard },
+            { href: "/my-tasks", label: "งานฉัน", icon: CheckSquare },
+            { href: "/tasks", label: "บอร์ดงาน", icon: KanbanSquare },
+            { href: "/departments", label: "กลุ่มงาน", icon: Building2 },
+            { href: "/chat", label: "แชท", icon: MessageSquare },
+          ].map((item) => {
+            const Icon = item.icon;
+            const active =
+              item.href === "/"
+                ? pathname === "/"
+                : pathname.startsWith(item.href);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={`flex flex-col items-center gap-0.5 rounded-xl px-2.5 py-1 text-[11px] font-semibold transition ${
+                  active ? "text-[#1E3A8A]" : "text-slate-500"
+                }`}
+              >
+                <Icon
+                  className={`h-5 w-5 ${
+                    active ? "text-[#1E3A8A]" : "text-slate-400"
+                  }`}
+                />
+                <span>{item.label}</span>
+              </Link>
+            );
+          })}
+        </nav>
       </div>
 
       {/* Global Modals */}

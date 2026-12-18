@@ -114,9 +114,9 @@ export default function CalendarPage() {
             ))}
           </div>
 
-          <div className="grid grid-cols-7 gap-1.5">
+          <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
             {leadingEmpty.map((i) => (
-              <div key={`empty-${i}`} className="min-h-[84px] rounded-xl bg-slate-50/50" />
+              <div key={`empty-${i}`} className="min-h-[54px] rounded-xl bg-slate-50/50 sm:min-h-[84px]" />
             ))}
             {daysInDec.map((day) => {
               const iso = `2026-12-${String(day).padStart(2, "0")}`;
@@ -128,7 +128,7 @@ export default function CalendarPage() {
                 <button
                   key={iso}
                   onClick={() => setSelectedDay(iso)}
-                  className={`flex min-h-[84px] flex-col rounded-xl border p-2 text-left transition ${
+                  className={`flex min-h-[54px] flex-col rounded-xl border p-1 text-left transition sm:min-h-[84px] sm:p-2 ${
                     isSelected
                       ? "border-[#1E3A8A] bg-blue-50/60 ring-2 ring-blue-100"
                       : "border-slate-100 bg-white hover:border-blue-200"
@@ -143,7 +143,24 @@ export default function CalendarPage() {
                   >
                     {day}
                   </span>
-                  <div className="mt-1 space-y-1">
+                  {/* Mobile dot indicators */}
+                  {evs.length > 0 && (
+                    <div className="mt-1 flex flex-wrap gap-1 sm:hidden">
+                      {evs.slice(0, 3).map((e) => (
+                        <span
+                          key={e.id}
+                          className={`h-1.5 w-1.5 rounded-full ${
+                            e.type === "deadline"
+                              ? "bg-rose-500"
+                              : e.type === "meeting"
+                              ? "bg-blue-600"
+                              : "bg-emerald-500"
+                          }`}
+                        />
+                      ))}
+                    </div>
+                  )}
+                  <div className="mt-1 hidden space-y-1 sm:block">
                     {evs.slice(0, 2).map((e) => (
                       <div
                         key={e.id}

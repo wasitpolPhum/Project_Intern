@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import { Noto_Sans_Thai } from "next/font/google";
 import "./globals.css";
@@ -38,6 +38,12 @@ const notoThai = Noto_Sans_Thai({
   variable: "--font-thai",
   weight: ["400", "500", "600", "700"],
 });
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+};
 
 export const metadata: Metadata = {
   title: "WORKSPACE — Centralized Organization & Task Management Platform",

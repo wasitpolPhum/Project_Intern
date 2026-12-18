@@ -3,6 +3,7 @@
 import React, { Suspense, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
+  ArrowLeft,
   Bookmark,
   CheckCircle2,
   FileText,
@@ -47,6 +48,7 @@ function ChatPageInner() {
 
   const [taskFromMsg, setTaskFromMsg] = useState<ChatMessage | null>(null);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [mobileShowChat, setMobileShowChat] = useState(false);
 
   useEffect(() => {
     const chParam = searchParams.get("channel");
@@ -121,9 +123,13 @@ function ChatPageInner() {
   };
 
   return (
-    <div className="mx-auto flex h-[calc(100vh-7.5rem)] max-w-[1440px] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-card">
+    <div className="mx-auto flex h-[calc(100vh-11rem)] max-w-[1440px] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-card md:h-[calc(100vh-7.5rem)]">
       {/* Column 1: Channel Categories */}
-      <div className="flex w-64 shrink-0 flex-col border-r border-slate-200 bg-slate-50/70 sm:w-72">
+      <div
+        className={`${
+          mobileShowChat ? "hidden md:flex" : "flex w-full"
+        } shrink-0 flex-col border-r border-slate-200 bg-slate-50/70 md:w-72`}
+      >
         <div className="border-b border-slate-200 p-3.5">
           <h1 className="text-sm font-extrabold text-slate-900">
             Communication Hub
@@ -162,7 +168,10 @@ function ChatPageInner() {
                     return (
                       <button
                         key={ch.id}
-                        onClick={() => setActiveChannelId(ch.id)}
+                        onClick={() => {
+                          setActiveChannelId(ch.id);
+                          setMobileShowChat(true);
+                        }}
                         className={`flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-xs font-semibold transition ${
                           active
                             ? "bg-[#1E3A8A] text-white"
@@ -201,16 +210,30 @@ function ChatPageInner() {
       </div>
 
       {/* Column 2: Chat Stream */}
-      <div className="flex min-w-0 flex-1 flex-col bg-white">
+      <div
+        className={`${
+          mobileShowChat ? "flex" : "hidden md:flex"
+        } min-w-0 flex-1 flex-col bg-white`}
+      >
         {/* Channel Header */}
-        <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-5 py-3.5">
-          <div className="min-w-0">
-            <h2 className="flex items-center gap-1.5 truncate text-sm font-extrabold text-slate-900">
-              <span>#{activeChannel.name}</span>
-            </h2>
-            <p className="truncate text-[11px] text-slate-500">
-              {channelMembers.length} สมาชิก · {activeChannel.description}
-            </p>
+        <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-3 py-3 sm:gap-3 sm:px-5 sm:py-3.5">
+          <div className="flex min-w-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setMobileShowChat(false)}
+              className="rounded-lg border border-slate-200 p-1.5 text-slate-600 md:hidden"
+              aria-label="กลับรายการห้องแชท"
+            >
+              <ArrowLeft className="h-4 w-4" />
+            </button>
+            <div className="min-w-0">
+              <h2 className="flex items-center gap-1.5 truncate text-sm font-extrabold text-slate-900">
+                <span>#{activeChannel.name}</span>
+              </h2>
+              <p className="truncate text-[11px] text-slate-500">
+                {channelMembers.length} สมาชิก · {activeChannel.description}
+              </p>
+            </div>
           </div>
           <div className="relative">
             <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
