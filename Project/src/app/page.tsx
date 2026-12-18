@@ -61,13 +61,13 @@ export default function DashboardPage() {
       <div className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-card sm:flex-row sm:items-center">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wider text-blue-600">
-            ภาพรวมองค์กร
+            ภาพรวมพื้นที่ทำงาน
           </p>
           <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">
             สวัสดีคุณ {currentUser.name}
           </h1>
           <p className="mt-1 text-sm text-slate-500">
-            ติดตามงาน แชททีม เอกสาร และความคืบหน้าของทุกแผนกได้ในหน้าเดียว
+            ติดตามงาน แชททีม เอกสาร และความคืบหน้าของทุกกลุ่มงาน (มหาลัย / บริษัท / ส่วนตัว) ได้ในหน้าเดียว
           </p>
         </div>
 
@@ -165,7 +165,7 @@ export default function DashboardPage() {
           </div>
           <p className="mt-3 text-3xl font-bold text-slate-900">{totalTasks}</p>
           <p className="mt-1 text-xs text-slate-500">
-            ครอบคลุม {departments.length} แผนก
+            ครอบคลุม {departments.length} กลุ่มงาน
           </p>
         </div>
 
@@ -445,13 +445,13 @@ export default function DashboardPage() {
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-card">
             <div className="mb-3 flex items-center justify-between">
               <h2 className="text-base font-bold text-slate-900">
-                ความคืบหน้าแต่ละแผนก
+                ความคืบหน้าแต่ละกลุ่มงาน
               </h2>
               <Link
                 href="/departments"
                 className="text-xs font-semibold text-blue-600 hover:underline"
               >
-                ดูแผนก
+                จัดการกลุ่มงาน
               </Link>
             </div>
             <div className="space-y-3.5">

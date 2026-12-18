@@ -77,7 +77,25 @@ interface WorkspaceContextValue extends WorkspaceState {
   ) => Promise<{ error: string | null; needsEmailConfirm?: boolean }>;
   signOutSupabase: () => Promise<void>;
   updateMemberRole: (userId: string, role: Role) => void;
-  addDepartment: (name: string, shortName: string, description: string, headId: string) => void;
+  addDepartment: (
+    name: string,
+    shortName: string,
+    description: string,
+    headId: string,
+    category?: string,
+    color?: string
+  ) => Department;
+  updateDepartment: (
+    deptId: string,
+    patch: {
+      name: string;
+      shortName: string;
+      description: string;
+      category: string;
+      color: string;
+    }
+  ) => void;
+  deleteDepartment: (deptId: string) => void;
   createTask: (input: NewTaskInput) => Task;
   updateTaskStatus: (taskId: string, status: TaskStatus) => void;
   toggleSubtask: (taskId: string, subtaskId: string) => void;
@@ -383,25 +401,28 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     name: string,
     shortName: string,
     description: string,
-    headId: string
-  ) => {
+    headId: string,
+    category = "ทั่วไป",
+    color = "#2563EB"
+  ): Department => {
     const newId = `dept-${Date.now()}`;
     const dept: Department = {
       id: newId,
-      name,
-      shortName: shortName.toUpperCase().slice(0, 4),
-      description,
-      color: "#2563EB",
+      name: name.trim(),
+      shortName: (shortName.trim() || name.trim().slice(0, 3)).toUpperCase().slice(0, 5),
+      description: description.trim() || "กลุ่มงานที่กำหนดเอง",
+      category,
+      color,
       badgeBg: "bg-blue-50",
       badgeText: "text-blue-700",
       headId,
     };
     const ch: Channel = {
       id: `ch-${newId}`,
-      name: name.toLowerCase().replace(/\s+/g, "-"),
+      name: name.trim().toLowerCase().replace(/\s+/g, "-"),
       kind: "department",
       departmentId: newId,
-      description: `ห้องประจำฝ่าย ${name}`,
+      description: `ห้องพูดคุยของกลุ่มงาน ${dept.name}`,
       memberIds: [headId, currentUser.id].filter(Boolean),
       unreadCount: 0,
     };
@@ -411,6 +432,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       name: dept.name,
       short_name: dept.shortName,
       description: dept.description,
+      category: dept.category,
       color: dept.color,
       badge_bg: dept.badgeBg,
       badge_text: dept.badgeText,
@@ -428,6 +450,59 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       ...prev,
       departments: [...prev.departments, dept],
       channels: [...prev.channels, ch],
+    }));
+    return dept;
+  };
+
+  const updateDepartment = (
+    deptId: string,
+    patch: {
+      name: string;
+      shortName: string;
+      description: string;
+      category: string;
+      color: string;
+    }
+  ) => {
+    const cleanName = patch.name.trim();
+    const cleanShort = (patch.shortName.trim() || cleanName.slice(0, 3))
+      .toUpperCase()
+      .slice(0, 5);
+    void syncUpdate(
+      "departments",
+      { id: deptId },
+      {
+        name: cleanName,
+        short_name: cleanShort,
+        description: patch.description.trim(),
+        category: patch.category,
+        color: patch.color,
+      }
+    );
+    setState((prev) => ({
+      ...prev,
+      departments: prev.departments.map((d) =>
+        d.id === deptId
+          ? {
+              ...d,
+              name: cleanName,
+              shortName: cleanShort,
+              description: patch.description.trim(),
+              category: patch.category,
+              color: patch.color,
+            }
+          : d
+      ),
+    }));
+  };
+
+  const deleteDepartment = (deptId: string) => {
+    void syncDelete("departments", { id: deptId });
+    setState((prev) => ({
+      ...prev,
+      departments: prev.departments.filter((d) => d.id !== deptId),
+      tasks: prev.tasks.filter((t) => t.departmentId !== deptId),
+      channels: prev.channels.filter((c) => c.departmentId !== deptId),
     }));
   };
 
@@ -1433,6 +1508,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         signOutSupabase,
         updateMemberRole,
         addDepartment,
+        updateDepartment,
+        deleteDepartment,
         createTask,
         updateTaskStatus,
         toggleSubtask,

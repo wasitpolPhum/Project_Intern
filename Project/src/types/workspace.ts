@@ -28,6 +28,7 @@ export interface Department {
   name: string;
   shortName: string;
   description: string;
+  category?: string;
   color: string;
   badgeBg: string;
   badgeText: string;

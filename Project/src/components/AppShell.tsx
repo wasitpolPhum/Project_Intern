@@ -81,7 +81,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     {
       label: "การทำงานเป็นทีม",
       items: [
-        { href: "/departments", label: "แผนก (Departments)", icon: Building2 },
+        { href: "/departments", label: "กลุ่มงานที่กำหนดเอง", icon: Building2 },
         {
           href: "/chat",
           label: "แชททีม (Chat)",
@@ -146,15 +146,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="rounded-2xl border border-slate-200/80 bg-slate-50 px-3.5 py-3">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-slate-500">
-              องค์กรปัจจุบัน
+              พื้นที่ทำงานของฉัน
             </span>
             <span className="h-2 w-2 rounded-full bg-emerald-500" />
           </div>
           <p className="mt-1 text-sm font-bold text-slate-900">
-            My Organization
+            All-in-One Workspace
           </p>
           <p className="text-xs text-slate-500">
-            สมาชิก {members.length} คน · {departments.length} แผนก
+            สมาชิก {members.length} คน · {departments.length} กลุ่มงาน
           </p>
         </div>
 

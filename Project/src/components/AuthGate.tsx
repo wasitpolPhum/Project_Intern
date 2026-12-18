@@ -112,19 +112,19 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
           </div>
 
           <h1 className="mt-10 text-3xl font-bold leading-snug text-white xl:text-4xl">
-            รวมงาน แชท และเอกสารทุกแผนก
+            รวมงานมหาลัย งานบริษัท
             <br />
-            ไว้ในที่เดียวอย่างเป็นระบบ
+            และทุกโปรเจกต์ไว้ในที่เดียว
           </h1>
           <p className="mt-4 max-w-lg text-base leading-relaxed text-slate-300">
-            ลดปัญหาแชทหล่นหรือตามงานยากในกลุ่มสนทนา ติดตามความคืบหน้า ตรวจงาน และค้นหาข้อมูลย้อนหลังได้ตลอดเวลา
+            ปรับแต่งกลุ่มงานและหมวดหมู่ได้เองอย่างอิสระ ไม่ว่าจะเป็นงานเรียน งานกลุ่ม งานบริษัท หรืองานส่วนตัว ติดตามความคืบหน้าและค้นหาไฟล์ได้ตลอดเวลา
           </p>
 
           <div className="mt-8 space-y-4">
             {[
+              "กำหนดกลุ่มงานเองได้อิสระ ครอบคลุมทั้งงานเรียนและงานบริษัท",
               "แสดงงานและสถานะจริงตามผู้ใช้งานที่เข้าสู่ระบบ",
-              "แบ่งพื้นที่ตามแผนก สั่งงานและตรวจแก้ไขข้ามแผนกได้ชัดเจน",
-              "ห้องแชทถาวรพร้อมแปลงข้อความเป็นงานได้ทันที",
+              "ห้องแชทแยกตามกลุ่มพร้อมแปลงข้อความเป็นงานได้ทันที",
               "จัดเก็บเอกสารเป็นเวอร์ชันและค้นหาทั้งระบบจากช่องเดียว",
             ].map((item, idx) => (
               <div key={idx} className="flex items-start gap-3 text-base text-slate-200">
@@ -234,7 +234,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="mb-1.5 block text-sm font-semibold text-slate-800">
-                      แผนก
+                      กลุ่มงานหลัก
                     </label>
                     <div className="relative">
                       <Building2 className="absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" />
@@ -250,7 +250,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
                             </option>
                           ))
                         ) : (
-                          <option value="dept-ops">Operations</option>
+                          <option value="dept-uni">งานมหาวิทยาลัย</option>
                         )}
                       </select>
                     </div>
@@ -258,12 +258,12 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
 
                   <div>
                     <label className="mb-1.5 block text-sm font-semibold text-slate-800">
-                      ตำแหน่ง
+                      บทบาท / สถานะ
                     </label>
                     <input
                       value={title}
                       onChange={(e) => setTitle(e.target.value)}
-                      placeholder="เช่น Designer"
+                      placeholder="เช่น นักศึกษา, Intern"
                       className="w-full rounded-xl border border-slate-200 px-4 py-3 text-base text-slate-900 outline-none focus:border-[#1E3A8A]"
                     />
                   </div>

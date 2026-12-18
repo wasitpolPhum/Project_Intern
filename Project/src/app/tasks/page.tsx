@@ -91,7 +91,7 @@ function TaskBoardInner() {
             onChange={(e) => setDeptFilter(e.target.value)}
             className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 outline-none"
           >
-            <option value="all">ทุกแผนก ({tasks.length})</option>
+            <option value="all">ทุกกลุ่มงาน ({tasks.length})</option>
             {departments.map((d) => (
               <option key={d.id} value={d.id}>
                 {d.name}

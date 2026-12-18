@@ -36,13 +36,14 @@ CREATE TABLE IF NOT EXISTS public.workspace_members (
   PRIMARY KEY (workspace_id, user_id)
 );
 
--- 3. Departments & Members
+-- 3. Custom Work Groups / Spaces & Members
 CREATE TABLE IF NOT EXISTS public.departments (
   id TEXT PRIMARY KEY,
   workspace_id TEXT NOT NULL DEFAULT 'ws-main' REFERENCES public.workspaces(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
   short_name TEXT NOT NULL,
   description TEXT,
+  category TEXT NOT NULL DEFAULT 'ทั่วไป',
   color TEXT NOT NULL DEFAULT '#2563EB',
   badge_bg TEXT NOT NULL DEFAULT 'bg-blue-50',
   badge_text TEXT NOT NULL DEFAULT 'text-blue-700',

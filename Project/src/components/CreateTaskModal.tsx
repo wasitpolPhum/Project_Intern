@@ -29,13 +29,16 @@ export function CreateTaskModal({
   sourceChannelName,
   onCreated,
 }: CreateTaskModalProps) {
-  const { departments, members, currentUser, createTask } = useWorkspace();
+  const { departments, members, currentUser, createTask, addDepartment } = useWorkspace();
 
   const [title, setTitle] = useState(initialTitle);
   const [description, setDescription] = useState(initialDescription);
   const [departmentId, setDepartmentId] = useState(
-    initialDepartmentId || departments[0]?.id || "dept-mkt"
+    initialDepartmentId || departments[0]?.id || "dept-uni"
   );
+  const [showQuickGroup, setShowQuickGroup] = useState(false);
+  const [quickGroupName, setQuickGroupName] = useState("");
+  const [quickGroupCategory, setQuickGroupCategory] = useState("งานมหาวิทยาลัย");
   const [projectName, setProjectName] = useState("General Operations");
   const [priority, setPriority] = useState<TaskPriority>("Medium");
   const [dueDate, setDueDate] = useState(initialDueDate);
@@ -170,9 +173,18 @@ export function CreateTaskModal({
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div>
-              <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-                แผนกที่รับผิดชอบ
-              </label>
+              <div className="mb-1.5 flex items-center justify-between">
+                <label className="text-xs font-semibold text-slate-700">
+                  กลุ่มงาน / หมวดหมู่
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setShowQuickGroup((v) => !v)}
+                  className="text-xs font-bold text-blue-600 hover:underline"
+                >
+                  {showQuickGroup ? "ปิด" : "+ สร้างกลุ่มใหม่"}
+                </button>
+              </div>
               <select
                 value={departmentId}
                 onChange={(e) => setDepartmentId(e.target.value)}
@@ -213,6 +225,46 @@ export function CreateTaskModal({
               />
             </div>
           </div>
+
+          {showQuickGroup && (
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-blue-200 bg-blue-50/50 p-3">
+              <input
+                value={quickGroupName}
+                onChange={(e) => setQuickGroupName(e.target.value)}
+                placeholder="ชื่อกลุ่มใหม่ เช่น วิชา CS302, งานฟรีแลนซ์..."
+                className="flex-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs outline-none"
+              />
+              <select
+                value={quickGroupCategory}
+                onChange={(e) => setQuickGroupCategory(e.target.value)}
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+              >
+                <option value="งานมหาวิทยาลัย">งานมหาวิทยาลัย</option>
+                <option value="งานบริษัท / ฝึกงาน">งานบริษัท / ฝึกงาน</option>
+                <option value="โปรเจกต์ทีม / กิจกรรม">โปรเจกต์ทีม / กิจกรรม</option>
+                <option value="ส่วนตัว / ทั่วไป">ส่วนตัว / ทั่วไป</option>
+              </select>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!quickGroupName.trim()) return;
+                  const created = addDepartment(
+                    quickGroupName,
+                    quickGroupName.slice(0, 3),
+                    `กลุ่มงาน ${quickGroupName}`,
+                    currentUser.id,
+                    quickGroupCategory
+                  );
+                  setDepartmentId(created.id);
+                  setQuickGroupName("");
+                  setShowQuickGroup(false);
+                }}
+                className="rounded-lg bg-[#1E3A8A] px-3 py-1.5 text-xs font-bold text-white"
+              >
+                บันทึกกลุ่ม
+              </button>
+            </div>
+          )}
 
           <div>
             <label className="mb-1.5 block text-xs font-semibold text-slate-700">
