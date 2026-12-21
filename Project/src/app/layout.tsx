@@ -6,30 +6,11 @@ import { WorkspaceProvider } from "@/context/WorkspaceContext";
 import { AuthGate } from "@/components/AuthGate";
 import { AppShell } from "@/components/AppShell";
 
-const fcMotorway = localFont({
-  src: [
-    {
-      path: "../../public/fonts/FC Motorway Regular.ttf",
-      weight: "400",
-      style: "normal",
-    },
-    {
-      path: "../../public/fonts/FC Motorway Italic.ttf",
-      weight: "400",
-      style: "italic",
-    },
-    {
-      path: "../../public/fonts/FC Motorway Bold.ttf",
-      weight: "700",
-      style: "normal",
-    },
-    {
-      path: "../../public/fonts/FC Motorway Bold Italic.ttf",
-      weight: "700",
-      style: "italic",
-    },
-  ],
-  variable: "--font-motorway",
+const fcMahaNakhon = localFont({
+  src: "../../public/fonts/FC Maha Nakhon Medium [Non-commercial].ttf",
+  weight: "100 900",
+  style: "normal",
+  variable: "--font-mahanakhon",
   display: "swap",
 });
 
@@ -57,11 +38,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="th" className={`${fcMotorway.variable} ${notoThai.variable}`}>
+    <html lang="th" className={`${fcMahaNakhon.variable} ${notoThai.variable}`}>
       <body
         style={{
           fontFamily:
-            "var(--font-motorway), var(--font-thai), system-ui, sans-serif",
+            "var(--font-mahanakhon), var(--font-thai), system-ui, sans-serif",
         }}
       >
         <WorkspaceProvider>
