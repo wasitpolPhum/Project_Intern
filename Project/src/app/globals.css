@@ -17,7 +17,7 @@
   html,
   body {
     @apply bg-[#F8FAFC] text-[#0F172A] antialiased;
-    font-family: var(--font-mittraphap), var(--font-thai), system-ui, sans-serif;
+    font-family: var(--font-wanpharuehat), var(--font-thai), system-ui, sans-serif;
     font-feature-settings: "kern" 1, "liga" 1, "ccmp" 1, "mark" 1, "mkmk" 1;
     line-height: 1.65;
     letter-spacing: 0.015em;
