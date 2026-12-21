@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Plus, Sparkles, Trash2, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { TASK_TEMPLATES } from "@/data/seed";
 import { TaskPriority } from "@/types/workspace";
@@ -24,12 +24,13 @@ export function CreateTaskModal({
   initialTitle = "",
   initialDescription = "",
   initialDepartmentId,
-  initialDueDate = "2026-12-20",
+  initialDueDate = "2026-12-25",
   sourceMessageId,
   sourceChannelName,
   onCreated,
 }: CreateTaskModalProps) {
-  const { departments, members, currentUser, createTask, addDepartment } = useWorkspace();
+  const { departments, members, currentUser, createTask, addDepartment } =
+    useWorkspace();
 
   const [title, setTitle] = useState(initialTitle);
   const [description, setDescription] = useState(initialDescription);
@@ -39,14 +40,15 @@ export function CreateTaskModal({
   const [showQuickGroup, setShowQuickGroup] = useState(false);
   const [quickGroupName, setQuickGroupName] = useState("");
   const [quickGroupCategory, setQuickGroupCategory] = useState("งานมหาวิทยาลัย");
+  const [showMore, setShowMore] = useState(false);
   const [projectName, setProjectName] = useState("General Operations");
   const [priority, setPriority] = useState<TaskPriority>("Medium");
   const [dueDate, setDueDate] = useState(initialDueDate);
   const [assigneeIds, setAssigneeIds] = useState<string[]>([currentUser.id]);
   const [subtasks, setSubtasks] = useState<string[]>([
-    "วางแผนและกำหนดรายละเอียดงาน",
-    "ดำเนินการและตรวจสอบคุณภาพ",
-    "ส่งงานเพื่อขออนุมัติ",
+    "วางแผนและเตรียมข้อมูล",
+    "ดำเนินการและตรวจสอบ",
+    "ส่งงานให้เรียบร้อย",
   ]);
   const [newSubtask, setNewSubtask] = useState("");
 
@@ -54,10 +56,19 @@ export function CreateTaskModal({
     if (open) {
       setTitle(initialTitle);
       setDescription(initialDescription);
-      setDepartmentId(initialDepartmentId || departments[0]?.id || "dept-mkt");
+      setDepartmentId(initialDepartmentId || departments[0]?.id || "dept-uni");
       setDueDate(initialDueDate);
+      setAssigneeIds([currentUser.id]);
     }
-  }, [open, initialTitle, initialDescription, initialDepartmentId, initialDueDate, departments]);
+  }, [
+    open,
+    initialTitle,
+    initialDescription,
+    initialDepartmentId,
+    initialDueDate,
+    departments,
+    currentUser.id,
+  ]);
 
   if (!open) return null;
 
@@ -66,7 +77,9 @@ export function CreateTaskModal({
     if (!tpl) return;
     setTitle(tpl.name);
     setDescription(tpl.description);
-    setDepartmentId(tpl.departmentId);
+    if (departments.some((d) => d.id === tpl.departmentId)) {
+      setDepartmentId(tpl.departmentId);
+    }
     setPriority(tpl.priority);
     setSubtasks([...tpl.subtasks]);
   };
@@ -103,41 +116,41 @@ export function CreateTaskModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
-      <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-2xl">
-        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-100 bg-white px-6 py-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-3 backdrop-blur-sm sm:p-4">
+      <div className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-3xl border border-slate-200 bg-white shadow-2xl">
+        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-100 bg-white px-5 py-4 sm:px-6">
           <div>
             <h2 className="text-lg font-bold text-slate-900">
-              {sourceMessageId ? "แปลงข้อความแชทเป็นงานใหม่ (Message to Task)" : "สร้างงานใหม่ (Create Task)"}
+              {sourceMessageId ? "สร้างงานจากข้อความแชท" : "สร้างงานใหม่"}
             </h2>
             {sourceChannelName && (
               <p className="mt-0.5 text-xs font-medium text-blue-600">
-                เชื่อมโยงอัตโนมัติจากห้อง {sourceChannelName}
+                เชื่อมโยงจากห้อง {sourceChannelName}
               </p>
             )}
           </div>
           <button
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-5 p-6">
-          {/* Templates */}
+        <form onSubmit={handleSubmit} className="space-y-4 p-5 sm:p-6">
+          {/* Quick Templates */}
           <div>
-            <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-slate-500">
+            <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-slate-500">
               <Sparkles className="h-3.5 w-3.5 text-blue-600" />
-              <span>เลือกแม่แบบงาน (Task Templates)</span>
-            </div>
-            <div className="flex flex-wrap gap-2">
+              <span>เลือกแม่แบบด่วน (ไม่บังคับ)</span>
+            </p>
+            <div className="flex flex-wrap gap-1.5">
               {TASK_TEMPLATES.map((tpl) => (
                 <button
                   key={tpl.id}
                   type="button"
                   onClick={() => applyTemplate(tpl.id)}
-                  className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
+                  className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
                 >
                   + {tpl.name}
                 </button>
@@ -145,37 +158,27 @@ export function CreateTaskModal({
             </div>
           </div>
 
+          {/* Title */}
           <div>
-            <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+            <label className="mb-1.5 block text-sm font-semibold text-slate-800">
               ชื่องาน *
             </label>
             <input
+              autoFocus
               required
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="เช่น ออกแบบโปสเตอร์กิจกรรมส่งท้ายปี"
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
+              placeholder="พิมพ์ชื่องาน เช่น ส่งรายงานวิชา CS, ทำสไลด์พรีเซนต์..."
+              className="w-full rounded-xl border border-slate-200 px-4 py-3 text-base text-slate-900 outline-none focus:border-[#1E3A8A] focus:ring-2 focus:ring-blue-100"
             />
           </div>
 
-          <div>
-            <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-              รายละเอียดงาน
-            </label>
-            <textarea
-              rows={3}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="ระบุขอบเขตงาน สิ่งที่ต้องส่ง หรือลิงก์อ้างอิง..."
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
-            />
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          {/* Group + Due Date */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <div className="mb-1.5 flex items-center justify-between">
-                <label className="text-xs font-semibold text-slate-700">
-                  กลุ่มงาน / หมวดหมู่
+                <label className="text-sm font-semibold text-slate-800">
+                  กลุ่มงาน
                 </label>
                 <button
                   type="button"
@@ -188,7 +191,7 @@ export function CreateTaskModal({
               <select
                 value={departmentId}
                 onChange={(e) => setDepartmentId(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-blue-600"
+                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-900 outline-none focus:border-[#1E3A8A]"
               >
                 {departments.map((d) => (
                   <option key={d.id} value={d.id}>
@@ -199,29 +202,14 @@ export function CreateTaskModal({
             </div>
 
             <div>
-              <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-                ความสำคัญ (Priority)
-              </label>
-              <select
-                value={priority}
-                onChange={(e) => setPriority(e.target.value as TaskPriority)}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-blue-600"
-              >
-                <option value="High">High (ด่วนมาก)</option>
-                <option value="Medium">Medium (ปานกลาง)</option>
-                <option value="Low">Low (ทั่วไป)</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-                วันกำหนดส่ง (Due Date)
+              <label className="mb-1.5 block text-sm font-semibold text-slate-800">
+                วันกำหนดส่ง
               </label>
               <input
                 type="date"
                 value={dueDate}
                 onChange={(e) => setDueDate(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-600"
+                className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#1E3A8A]"
               />
             </div>
           </div>
@@ -232,12 +220,12 @@ export function CreateTaskModal({
                 value={quickGroupName}
                 onChange={(e) => setQuickGroupName(e.target.value)}
                 placeholder="ชื่อกลุ่มใหม่ เช่น วิชา CS302, งานฟรีแลนซ์..."
-                className="flex-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs outline-none"
+                className="min-w-[160px] flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs outline-none"
               />
               <select
                 value={quickGroupCategory}
                 onChange={(e) => setQuickGroupCategory(e.target.value)}
-                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs"
               >
                 <option value="งานมหาวิทยาลัย">งานมหาวิทยาลัย</option>
                 <option value="งานบริษัท / ฝึกงาน">งานบริษัท / ฝึกงาน</option>
@@ -259,66 +247,54 @@ export function CreateTaskModal({
                   setQuickGroupName("");
                   setShowQuickGroup(false);
                 }}
-                className="rounded-lg bg-[#1E3A8A] px-3 py-1.5 text-xs font-bold text-white"
+                className="rounded-lg bg-[#1E3A8A] px-3 py-2 text-xs font-bold text-white"
               >
                 บันทึกกลุ่ม
               </button>
             </div>
           )}
 
+          {/* Priority Pill Selector */}
           <div>
-            <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-              ชื่อโครงการ (Project)
+            <label className="mb-1.5 block text-sm font-semibold text-slate-800">
+              ระดับความสำคัญ
             </label>
-            <input
-              value={projectName}
-              onChange={(e) => setProjectName(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm text-slate-900 outline-none focus:border-blue-600"
-            />
-          </div>
-
-          {/* Assignees */}
-          <div>
-            <label className="mb-2 block text-xs font-semibold text-slate-700">
-              ผู้รับผิดชอบ (Assignees)
-            </label>
-            <div className="flex flex-wrap gap-2">
-              {members.map((m) => {
-                const selected = assigneeIds.includes(m.id);
-                return (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => toggleAssignee(m.id)}
-                    className={`flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium transition ${
-                      selected
-                        ? "border-blue-600 bg-blue-50 text-blue-700"
-                        : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                    }`}
-                  >
-                    <span
-                      className="flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold text-white"
-                      style={{ backgroundColor: m.avatarColor }}
-                    >
-                      {m.initials}
-                    </span>
-                    <span>{m.name}</span>
-                  </button>
-                );
-              })}
+            <div className="grid grid-cols-3 gap-2">
+              {[
+                { val: "High" as TaskPriority, label: "ด่วนมาก (High)" },
+                { val: "Medium" as TaskPriority, label: "ปานกลาง" },
+                { val: "Low" as TaskPriority, label: "ทั่วไป (Low)" },
+              ].map((p) => (
+                <button
+                  key={p.val}
+                  type="button"
+                  onClick={() => setPriority(p.val)}
+                  className={`rounded-xl border py-2 text-xs font-bold transition ${
+                    priority === p.val
+                      ? p.val === "High"
+                        ? "border-rose-500 bg-rose-50 text-rose-700"
+                        : p.val === "Medium"
+                        ? "border-amber-500 bg-amber-50 text-amber-700"
+                        : "border-emerald-500 bg-emerald-50 text-emerald-700"
+                      : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                  }`}
+                >
+                  {p.label}
+                </button>
+              ))}
             </div>
           </div>
 
           {/* Checklist */}
           <div>
-            <label className="mb-2 block text-xs font-semibold text-slate-700">
-              รายการงานย่อย / Checklist (ใช้คำนวณ % ความคืบหน้าอัตโนมัติ)
+            <label className="mb-2 block text-sm font-semibold text-slate-800">
+              ขั้นตอนย่อย (Checklist)
             </label>
-            <div className="space-y-2">
+            <div className="space-y-1.5">
               {subtasks.map((st, idx) => (
                 <div
                   key={idx}
-                  className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700"
+                  className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700"
                 >
                   <span>
                     {idx + 1}. {st}
@@ -328,7 +304,7 @@ export function CreateTaskModal({
                     onClick={() =>
                       setSubtasks((prev) => prev.filter((_, i) => i !== idx))
                     }
-                    className="text-slate-400 hover:text-rose-600"
+                    className="p-1 text-slate-400 hover:text-rose-600"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
@@ -346,12 +322,12 @@ export function CreateTaskModal({
                   }
                 }}
                 placeholder="เพิ่มขั้นตอนย่อย..."
-                className="flex-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs outline-none focus:border-blue-600"
+                className="flex-1 rounded-xl border border-slate-200 px-3 py-2 text-xs outline-none focus:border-blue-600"
               />
               <button
                 type="button"
                 onClick={handleAddSubtask}
-                className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                className="flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
               >
                 <Plus className="h-3.5 w-3.5" />
                 เพิ่ม
@@ -359,19 +335,83 @@ export function CreateTaskModal({
             </div>
           </div>
 
-          <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-4">
+          {/* Collapsible More Details */}
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+            <button
+              type="button"
+              onClick={() => setShowMore((v) => !v)}
+              className="flex w-full items-center justify-between text-xs font-bold text-slate-700"
+            >
+              <span>รายละเอียดเพิ่มเติม & มอบหมายผู้รับผิดชอบ</span>
+              {showMore ? (
+                <ChevronUp className="h-4 w-4" />
+              ) : (
+                <ChevronDown className="h-4 w-4" />
+              )}
+            </button>
+
+            {showMore && (
+              <div className="mt-3 space-y-3 border-t border-slate-200/70 pt-3">
+                <textarea
+                  rows={2}
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="รายละเอียดเพิ่มเติมหรือลิงก์อ้างอิง..."
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs outline-none focus:border-blue-600"
+                />
+                <input
+                  value={projectName}
+                  onChange={(e) => setProjectName(e.target.value)}
+                  placeholder="ชื่อโปรเจกต์ (ถ้ามี)"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs outline-none focus:border-blue-600"
+                />
+                <div>
+                  <p className="mb-1.5 text-xs font-semibold text-slate-600">
+                    ผู้รับผิดชอบ:
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {members.map((m) => {
+                      const selected = assigneeIds.includes(m.id);
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => toggleAssignee(m.id)}
+                          className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition ${
+                            selected
+                              ? "border-blue-600 bg-blue-50 text-blue-700"
+                              : "border-slate-200 bg-white text-slate-600"
+                          }`}
+                        >
+                          <span
+                            className="flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold text-white"
+                            style={{ backgroundColor: m.avatarColor }}
+                          >
+                            {m.initials}
+                          </span>
+                          <span>{m.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-3">
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
+              className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50"
             >
               ยกเลิก
             </button>
             <button
               type="submit"
-              className="rounded-xl bg-[#1E3A8A] px-5 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800"
+              className="rounded-xl bg-[#1E3A8A] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800"
             >
-              สร้างงานและแจ้งเตือนทีม
+              บันทึกงานใหม่
             </button>
           </div>
         </form>

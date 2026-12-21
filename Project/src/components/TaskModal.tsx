@@ -165,11 +165,21 @@ export function TaskModal({ taskId, onClose }: TaskModalProps) {
               onChange={(e) => updateTaskStatus(task.id, e.target.value as TaskStatus)}
               className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold outline-none ${statusStyle.bg} ${statusStyle.text} ${statusStyle.border}`}
             >
-              {ALL_STATUSES.map((st) => (
-                <option key={st} value={st}>
-                  {st}
-                </option>
-              ))}
+              {ALL_STATUSES.map((st) => {
+                const labels: Record<TaskStatus, string> = {
+                  "To Do": "ยังไม่เริ่ม (To Do)",
+                  "In Progress": "กำลังทำ (In Progress)",
+                  "Pending Review": "รอตรวจสอบ (Pending Review)",
+                  "Revision Required": "ต้องแก้ไข (Revision Required)",
+                  Completed: "เสร็จสิ้น (Completed)",
+                  "On Hold": "พักไว้ก่อน (On Hold)",
+                };
+                return (
+                  <option key={st} value={st}>
+                    {labels[st]}
+                  </option>
+                );
+              })}
             </select>
             <span className="flex items-center gap-1 text-xs text-slate-500">
               <Calendar className="h-3.5 w-3.5" />
@@ -206,12 +216,12 @@ export function TaskModal({ taskId, onClose }: TaskModalProps) {
             { id: "overview", label: "รายละเอียด & Checklist", icon: CheckSquare },
             {
               id: "submissions",
-              label: `ส่งงาน & ตรวจแก้ (${task.submissions.length})`,
+              label: `ส่งงาน / ตรวจงาน (${task.submissions.length})`,
               icon: Upload,
             },
             {
               id: "discussion",
-              label: `พูดคุยในงาน (${task.comments.length})`,
+              label: `แชทในงาน (${task.comments.length})`,
               icon: MessageSquare,
             },
             { id: "history", label: `ประวัติ (${taskLogs.length})`, icon: History },

@@ -31,6 +31,26 @@ const BOARD_COLUMNS: TaskStatus[] = [
   "Completed",
 ];
 
+const STATUS_LABEL_TH: Record<TaskStatus, string> = {
+  "To Do": "ยังไม่เริ่ม",
+  "In Progress": "กำลังทำ",
+  "Pending Review": "รอตรวจสอบ",
+  "Revision Required": "ต้องแก้ไข",
+  Completed: "เสร็จแล้ว",
+  "On Hold": "พักไว้ก่อน",
+};
+
+const NEXT_STATUS_ACTION: Record<TaskStatus, { label: string; next: TaskStatus } | null> = {
+  "To Do": { label: "เริ่มทำ", next: "In Progress" },
+  "In Progress": { label: "ส่งตรวจ", next: "Pending Review" },
+  "Revision Required": { label: "ส่งแก้แล้ว", next: "Pending Review" },
+  "Pending Review": { label: "ปิดงานเสร็จ", next: "Completed" },
+  "On Hold": { label: "ทำต่อ", next: "In Progress" },
+  Completed: null,
+};
+
+type StatusFilterValue = "all" | "review" | TaskStatus;
+
 function TaskBoardInner() {
   const searchParams = useSearchParams();
   const { tasks, departments, members, updateTaskStatus } = useWorkspace();
@@ -38,18 +58,36 @@ function TaskBoardInner() {
   const [view, setView] = useState<"board" | "list" | "table">("board");
   const [search, setSearch] = useState("");
   const [deptFilter, setDeptFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState<StatusFilterValue>("all");
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
 
   useEffect(() => {
     const paramTask = searchParams.get("task");
     if (paramTask) setSelectedTaskId(paramTask);
+
+    const paramStatus = searchParams.get("status");
+    if (paramStatus) {
+      setStatusFilter(paramStatus as StatusFilterValue);
+    }
+
+    const paramDept = searchParams.get("dept");
+    if (paramDept) {
+      setDeptFilter(paramDept);
+    }
   }, [searchParams]);
 
   const filteredTasks = useMemo(() => {
     const q = search.trim().toLowerCase();
     return tasks.filter((t) => {
       if (deptFilter !== "all" && t.departmentId !== deptFilter) return false;
+      if (statusFilter === "review") {
+        if (t.status !== "Pending Review" && t.status !== "Revision Required") {
+          return false;
+        }
+      } else if (statusFilter !== "all" && t.status !== statusFilter) {
+        return false;
+      }
       if (!q) return true;
       return (
         t.title.toLowerCase().includes(q) ||
@@ -57,7 +95,7 @@ function TaskBoardInner() {
         t.projectName.toLowerCase().includes(q)
       );
     });
-  }, [tasks, deptFilter, search]);
+  }, [tasks, deptFilter, statusFilter, search]);
 
   return (
     <div className="mx-auto max-w-[1400px] space-y-5">
@@ -109,31 +147,58 @@ function TaskBoardInner() {
         </div>
       </div>
 
-      {/* View Switcher */}
-      <div className="flex items-center justify-between">
-        <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-card">
-          {[
-            { id: "board", label: "Board", icon: LayoutGrid },
-            { id: "list", label: "List", icon: List },
-            { id: "table", label: "Table", icon: TableIcon },
-          ].map((v) => {
-            const Icon = v.icon;
-            const active = view === v.id;
-            return (
-              <button
-                key={v.id}
-                onClick={() => setView(v.id as typeof view)}
-                className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                  active
-                    ? "bg-[#1E3A8A] text-white"
-                    : "text-slate-600 hover:bg-slate-50"
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5" />
-                <span>{v.label}</span>
-              </button>
-            );
-          })}
+      {/* View Switcher & Quick Status Filters */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-card">
+            {[
+              { id: "board", label: "บอร์ด", icon: LayoutGrid },
+              { id: "list", label: "รายการ", icon: List },
+              { id: "table", label: "ตาราง", icon: TableIcon },
+            ].map((v) => {
+              const Icon = v.icon;
+              const active = view === v.id;
+              return (
+                <button
+                  key={v.id}
+                  onClick={() => setView(v.id as typeof view)}
+                  className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                    active
+                      ? "bg-[#1E3A8A] text-white"
+                      : "text-slate-600 hover:bg-slate-50"
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  <span>{v.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            {[
+              { id: "all", label: "ทั้งหมด" },
+              { id: "To Do", label: "ยังไม่เริ่ม" },
+              { id: "In Progress", label: "กำลังทำ" },
+              { id: "review", label: "รอตรวจ / แก้ไข" },
+              { id: "Completed", label: "เสร็จแล้ว" },
+            ].map((chip) => {
+              const active = statusFilter === chip.id;
+              return (
+                <button
+                  key={chip.id}
+                  onClick={() => setStatusFilter(chip.id as StatusFilterValue)}
+                  className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                    active
+                      ? "bg-slate-900 text-white"
+                      : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                  }`}
+                >
+                  {chip.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         <span className="text-xs font-medium text-slate-500">
@@ -143,20 +208,20 @@ function TaskBoardInner() {
 
       {/* BOARD VIEW */}
       {view === "board" && (
-        <div className="grid grid-cols-1 gap-4 overflow-x-auto pb-4 md:grid-cols-2 xl:grid-cols-5">
+        <div className="grid grid-cols-1 gap-4 overflow-x-auto pb-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
           {BOARD_COLUMNS.map((colStatus) => {
             const colTasks = filteredTasks.filter((t) => t.status === colStatus);
             const st = getStatusStyle(colStatus);
             return (
               <div
                 key={colStatus}
-                className="flex min-w-[260px] flex-col rounded-2xl border border-slate-200/80 bg-slate-100/60 p-3"
+                className="flex min-w-[250px] flex-col rounded-2xl border border-slate-200/80 bg-slate-100/60 p-3"
               >
                 <div className="mb-3 flex items-center justify-between px-1">
                   <div className="flex items-center gap-2">
                     <span className={`h-2.5 w-2.5 rounded-full ${st.dot}`} />
-                    <span className="text-xs font-extrabold uppercase tracking-wide text-slate-800">
-                      {colStatus}
+                    <span className="text-xs font-extrabold tracking-wide text-slate-800">
+                      {STATUS_LABEL_TH[colStatus]}
                     </span>
                     <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-bold text-slate-600 shadow-xs">
                       {colTasks.length}
@@ -247,15 +312,32 @@ function TaskBoardInner() {
                               </span>
                             ))}
                           </div>
-                          <div className="flex items-center gap-2.5 text-[11px] text-slate-400">
-                            <span className="flex items-center gap-1">
-                              <MessageSquare className="h-3 w-3" />
-                              {task.comments.length}
-                            </span>
-                            <span className="flex items-center gap-1">
-                              <Paperclip className="h-3 w-3" />
-                              {task.attachmentCount}
-                            </span>
+                          <div className="flex items-center gap-2">
+                            <div className="flex items-center gap-2 text-[11px] text-slate-400">
+                              <span className="flex items-center gap-1">
+                                <MessageSquare className="h-3 w-3" />
+                                {task.comments.length}
+                              </span>
+                              <span className="flex items-center gap-1">
+                                <Paperclip className="h-3 w-3" />
+                                {task.attachmentCount}
+                              </span>
+                            </div>
+                            {NEXT_STATUS_ACTION[task.status] && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  updateTaskStatus(
+                                    task.id,
+                                    NEXT_STATUS_ACTION[task.status]!.next
+                                  );
+                                }}
+                                className="rounded-md bg-blue-50 px-2 py-1 text-[11px] font-semibold text-[#1E3A8A] transition hover:bg-[#1E3A8A] hover:text-white"
+                              >
+                                {NEXT_STATUS_ACTION[task.status]!.label} →
+                              </button>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -267,7 +349,7 @@ function TaskBoardInner() {
                     className="flex w-full items-center justify-center gap-1 rounded-xl border border-dashed border-slate-300 py-2 text-xs font-semibold text-slate-500 transition hover:border-blue-400 hover:bg-white hover:text-blue-600"
                   >
                     <Plus className="h-3.5 w-3.5" />
-                    <span>Add Card</span>
+                    <span>เพิ่มงานด่วน</span>
                   </button>
                 </div>
               </div>
@@ -301,10 +383,10 @@ function TaskBoardInner() {
                     </p>
                   </div>
                 </div>
-                <div className="flex items-center gap-4">
+                <div className="flex flex-wrap items-center gap-3">
                   <div className="w-28">
                     <div className="mb-1 flex justify-between text-[10px] font-bold text-slate-600">
-                      <span>Progress</span>
+                      <span>คืบหน้า</span>
                       <span>{progress}%</span>
                     </div>
                     <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
@@ -317,8 +399,20 @@ function TaskBoardInner() {
                   <span
                     className={`rounded-full px-2.5 py-1 text-xs font-semibold ${st.bg} ${st.text}`}
                   >
-                    {task.status}
+                    {STATUS_LABEL_TH[task.status]}
                   </span>
+                  {NEXT_STATUS_ACTION[task.status] && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        updateTaskStatus(task.id, NEXT_STATUS_ACTION[task.status]!.next);
+                      }}
+                      className="rounded-lg bg-blue-50 px-2.5 py-1 text-xs font-semibold text-[#1E3A8A] transition hover:bg-[#1E3A8A] hover:text-white"
+                    >
+                      {NEXT_STATUS_ACTION[task.status]!.label} →
+                    </button>
+                  )}
                 </div>
               </div>
             );
@@ -367,7 +461,7 @@ function TaskBoardInner() {
                       >
                         {[...BOARD_COLUMNS, "On Hold"].map((s) => (
                           <option key={s} value={s}>
-                            {s}
+                            {STATUS_LABEL_TH[s as TaskStatus]} ({s})
                           </option>
                         ))}
                       </select>

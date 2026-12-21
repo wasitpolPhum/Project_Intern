@@ -23,8 +23,18 @@ import {
   getPriorityStyle,
   getStatusStyle,
 } from "@/lib/utils";
+import { TaskStatus } from "@/types/workspace";
 import { TaskModal } from "@/components/TaskModal";
 import { CreateTaskModal } from "@/components/CreateTaskModal";
+
+const NEXT_STATUS_ACTION: Record<TaskStatus, { label: string; next: TaskStatus } | null> = {
+  "To Do": { label: "เริ่มทำงาน", next: "In Progress" },
+  "In Progress": { label: "ส่งตรวจงาน", next: "Pending Review" },
+  "Revision Required": { label: "ส่งแก้แล้ว", next: "Pending Review" },
+  "Pending Review": { label: "ปิดงานเสร็จ", next: "Completed" },
+  "On Hold": { label: "กลับมาทำต่อ", next: "In Progress" },
+  Completed: null,
+};
 
 export default function DashboardPage() {
   const {
@@ -35,25 +45,34 @@ export default function DashboardPage() {
     announcements,
     activityLogs,
     toggleAcknowledgeAnnouncement,
+    updateTaskStatus,
   } = useWorkspace();
 
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
+  const [groupFilter, setGroupFilter] = useState<string>("all");
 
-  const totalTasks = tasks.length;
-  const inProgressCount = tasks.filter((t) => t.status === "In Progress").length;
-  const reviewCount = tasks.filter(
+  const scopedTasks =
+    groupFilter === "all"
+      ? tasks
+      : tasks.filter((t) => t.departmentId === groupFilter);
+
+  const totalTasks = scopedTasks.length;
+  const inProgressCount = scopedTasks.filter((t) => t.status === "In Progress").length;
+  const reviewCount = scopedTasks.filter(
     (t) => t.status === "Pending Review" || t.status === "Revision Required"
   ).length;
-  const completedCount = tasks.filter((t) => t.status === "Completed").length;
+  const completedCount = scopedTasks.filter((t) => t.status === "Completed").length;
 
-  const myTasks = tasks.filter(
+  const myTasks = scopedTasks.filter(
     (t) => t.assigneeIds.includes(currentUser.id) && t.status !== "Completed"
   );
 
-  const needsAttention = tasks.filter(
+  const needsAttention = scopedTasks.filter(
     (t) => t.status === "Pending Review" || t.status === "Revision Required"
   );
+
+  const deptQuery = groupFilter !== "all" ? `dept=${groupFilter}` : "";
 
   return (
     <div className="mx-auto max-w-7xl space-y-6">
@@ -89,8 +108,41 @@ export default function DashboardPage() {
         </div>
       </div>
 
+      {/* Quick Group Switcher */}
+      {departments.length > 0 && (
+        <div className="flex items-center gap-2 overflow-x-auto pb-1">
+          <button
+            onClick={() => setGroupFilter("all")}
+            className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+              groupFilter === "all"
+                ? "bg-[#1E3A8A] text-white shadow-sm"
+                : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+            }`}
+          >
+            ทุกกลุ่มงาน ({tasks.length})
+          </button>
+          {departments.map((d) => {
+            const count = tasks.filter((t) => t.departmentId === d.id).length;
+            const active = groupFilter === d.id;
+            return (
+              <button
+                key={d.id}
+                onClick={() => setGroupFilter(d.id)}
+                className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                  active
+                    ? "bg-[#1E3A8A] text-white shadow-sm"
+                    : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                }`}
+              >
+                {d.name} ({count})
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {/* Quick Start Actions when empty */}
-      {totalTasks === 0 && (
+      {tasks.length === 0 && (
         <div className="rounded-2xl border border-blue-200 bg-blue-50/50 p-6">
           <h2 className="text-base font-bold text-slate-900">
             เริ่มต้นใช้งาน WORKSPACE
@@ -154,53 +206,83 @@ export default function DashboardPage() {
         </div>
       )}
 
-      {/* 4 KPI Cards */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-card">
+      {/* 4 Clickable KPI Cards */}
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+        <Link
+          href={deptQuery ? `/tasks?${deptQuery}` : "/tasks"}
+          className="group rounded-2xl border border-slate-200 bg-white p-4 shadow-card transition hover:border-blue-300 hover:shadow-md sm:p-5"
+        >
           <div className="flex items-center justify-between">
             <span className="text-sm font-semibold text-slate-600">งานทั้งหมด</span>
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-100 text-slate-700">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-100 text-slate-700 sm:h-10 sm:w-10">
               <Layers className="h-5 w-5" />
             </span>
           </div>
-          <p className="mt-3 text-3xl font-bold text-slate-900">{totalTasks}</p>
-          <p className="mt-1 text-xs text-slate-500">
-            ครอบคลุม {departments.length} กลุ่มงาน
+          <p className="mt-2.5 text-3xl font-bold text-slate-900">{totalTasks}</p>
+          <p className="mt-1 flex items-center justify-between text-xs text-slate-500">
+            <span>ครอบคลุม {departments.length} กลุ่มงาน</span>
+            <span className="font-semibold text-blue-600 opacity-0 transition group-hover:opacity-100">
+              ดูงาน →
+            </span>
           </p>
-        </div>
+        </Link>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-card">
+        <Link
+          href={`/tasks?status=In%20Progress${deptQuery ? `&${deptQuery}` : ""}`}
+          className="group rounded-2xl border border-slate-200 bg-white p-4 shadow-card transition hover:border-blue-300 hover:shadow-md sm:p-5"
+        >
           <div className="flex items-center justify-between">
             <span className="text-sm font-semibold text-slate-600">กำลังดำเนินการ</span>
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 text-blue-600 sm:h-10 sm:w-10">
               <TrendingUp className="h-5 w-5" />
             </span>
           </div>
-          <p className="mt-3 text-3xl font-bold text-blue-700">{inProgressCount}</p>
-          <p className="mt-1 text-xs text-slate-500">กำลังอัปเดตความคืบหน้า</p>
-        </div>
+          <p className="mt-2.5 text-3xl font-bold text-blue-700">{inProgressCount}</p>
+          <p className="mt-1 flex items-center justify-between text-xs text-slate-500">
+            <span>กำลังอัปเดตความคืบหน้า</span>
+            <span className="font-semibold text-blue-600 opacity-0 transition group-hover:opacity-100">
+              กรองดู →
+            </span>
+          </p>
+        </Link>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-card">
+        <Link
+          href={`/tasks?status=review${deptQuery ? `&${deptQuery}` : ""}`}
+          className="group rounded-2xl border border-slate-200 bg-white p-4 shadow-card transition hover:border-amber-300 hover:shadow-md sm:p-5"
+        >
           <div className="flex items-center justify-between">
             <span className="text-sm font-semibold text-slate-600">รอตรวจ / แก้ไข</span>
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-50 text-amber-600 sm:h-10 sm:w-10">
               <AlertTriangle className="h-5 w-5" />
             </span>
           </div>
-          <p className="mt-3 text-3xl font-bold text-amber-600">{reviewCount}</p>
-          <p className="mt-1 text-xs text-slate-500">รอผู้สั่งงานตรวจสอบ</p>
-        </div>
+          <p className="mt-2.5 text-3xl font-bold text-amber-600">{reviewCount}</p>
+          <p className="mt-1 flex items-center justify-between text-xs text-slate-500">
+            <span>รอผู้สั่งงานตรวจสอบ</span>
+            <span className="font-semibold text-amber-700 opacity-0 transition group-hover:opacity-100">
+              ตรวจงาน →
+            </span>
+          </p>
+        </Link>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-card">
+        <Link
+          href={`/tasks?status=Completed${deptQuery ? `&${deptQuery}` : ""}`}
+          className="group rounded-2xl border border-slate-200 bg-white p-4 shadow-card transition hover:border-emerald-300 hover:shadow-md sm:p-5"
+        >
           <div className="flex items-center justify-between">
             <span className="text-sm font-semibold text-slate-600">เสร็จสมบูรณ์</span>
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 sm:h-10 sm:w-10">
               <CheckCircle2 className="h-5 w-5" />
             </span>
           </div>
-          <p className="mt-3 text-3xl font-bold text-emerald-600">{completedCount}</p>
-          <p className="mt-1 text-xs text-slate-500">อนุมัติปิดงานแล้ว</p>
-        </div>
+          <p className="mt-2.5 text-3xl font-bold text-emerald-600">{completedCount}</p>
+          <p className="mt-1 flex items-center justify-between text-xs text-slate-500">
+            <span>อนุมัติปิดงานแล้ว</span>
+            <span className="font-semibold text-emerald-700 opacity-0 transition group-hover:opacity-100">
+              ดูประวัติ →
+            </span>
+          </p>
+        </Link>
       </div>
 
       {/* Main Content Grid */}
@@ -245,11 +327,12 @@ export default function DashboardPage() {
                   const dept = departments.find((d) => d.id === t.departmentId);
                   const progress = calcTaskProgress(t.subtasks);
                   const st = getStatusStyle(t.status);
+                  const nextAction = NEXT_STATUS_ACTION[t.status];
                   return (
-                    <button
+                    <div
                       key={t.id}
                       onClick={() => setSelectedTaskId(t.id)}
-                      className="block w-full rounded-xl border border-slate-200 bg-slate-50/50 p-4 text-left transition hover:border-blue-300 hover:bg-white hover:shadow-sm"
+                      className="block w-full cursor-pointer rounded-xl border border-slate-200 bg-slate-50/50 p-4 text-left transition hover:border-blue-300 hover:bg-white hover:shadow-sm"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
@@ -271,12 +354,26 @@ export default function DashboardPage() {
                             {t.priority}
                           </span>
                         </div>
-                        <span
-                          className={`flex items-center gap-1.5 rounded-full px-3 py-0.5 text-xs font-semibold ${st.bg} ${st.text}`}
-                        >
-                          <span className={`h-1.5 w-1.5 rounded-full ${st.dot}`} />
-                          {t.status}
-                        </span>
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`flex items-center gap-1.5 rounded-full px-3 py-0.5 text-xs font-semibold ${st.bg} ${st.text}`}
+                          >
+                            <span className={`h-1.5 w-1.5 rounded-full ${st.dot}`} />
+                            {t.status}
+                          </span>
+                          {nextAction && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                updateTaskStatus(t.id, nextAction.next);
+                              }}
+                              className="rounded-lg bg-[#1E3A8A]/10 px-2.5 py-1 text-xs font-semibold text-[#1E3A8A] transition hover:bg-[#1E3A8A] hover:text-white"
+                            >
+                              {nextAction.label} →
+                            </button>
+                          )}
+                        </div>
                       </div>
 
                       <p className="mt-2.5 text-base font-bold text-slate-900">
@@ -307,7 +404,7 @@ export default function DashboardPage() {
                           กำหนดส่ง {formatThaiShortDate(t.dueDate)}
                         </span>
                       </div>
-                    </button>
+                    </div>
                   );
                 })}
               </div>

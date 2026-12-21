@@ -11,7 +11,8 @@ import {
   Calendar,
   CheckCheck,
   CheckSquare,
-  Database,
+  ChevronDown,
+  ChevronRight,
   FolderOpen,
   KanbanSquare,
   LayoutDashboard,
@@ -35,13 +36,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const {
     currentUser,
-    members,
-    departments,
     channels,
     tasks,
     notifications,
     supabaseStatus,
-    lastSyncedAt,
     signOutSupabase,
     markNotificationRead,
     markAllNotificationsRead,
@@ -52,6 +50,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [createOpen, setCreateOpen] = useState(false);
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
   const [notiOpen, setNotiOpen] = useState(false);
+  const [showMoreTools, setShowMoreTools] = useState(true);
 
   const unreadChatCount = channels.reduce((sum, ch) => sum + ch.unreadCount, 0);
   const unreadNotiCount = notifications.filter((n) => !n.read).length;
@@ -70,53 +69,74 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  const navGroups = [
+  const primaryNav = [
+    { href: "/", label: "หน้าแรก", icon: LayoutDashboard },
+    { href: "/my-tasks", label: "งานของฉัน", icon: CheckSquare },
     {
-      label: "งานของฉัน",
-      items: [
-        { href: "/", label: "ภาพรวม (Dashboard)", icon: LayoutDashboard },
-        { href: "/my-tasks", label: "งานของฉัน (My Tasks)", icon: CheckSquare },
-      ],
+      href: "/tasks",
+      label: "บอร์ดงานทั้งหมด",
+      icon: KanbanSquare,
+      badge: pendingReviewCount > 0 ? pendingReviewCount : undefined,
     },
+    { href: "/departments", label: "กลุ่มงานและทีม", icon: Building2 },
     {
-      label: "การทำงานเป็นทีม",
-      items: [
-        { href: "/departments", label: "กลุ่มงานที่กำหนดเอง", icon: Building2 },
-        {
-          href: "/chat",
-          label: "แชททีม (Chat)",
-          icon: MessageSquare,
-          badge: unreadChatCount > 0 ? unreadChatCount : undefined,
-        },
-        { href: "/announcements", label: "บอร์ดประกาศ", icon: Megaphone },
-      ],
+      href: "/chat",
+      label: "แชททีม",
+      icon: MessageSquare,
+      badge: unreadChatCount > 0 ? unreadChatCount : undefined,
     },
-    {
-      label: "จัดการงานและเอกสาร",
-      items: [
-        {
-          href: "/tasks",
-          label: "บอร์ดงาน (Task Board)",
-          icon: KanbanSquare,
-          badge: pendingReviewCount > 0 ? pendingReviewCount : undefined,
-        },
-        { href: "/calendar", label: "ปฏิทินงาน", icon: Calendar },
-        { href: "/files", label: "คลังไฟล์และเอกสาร", icon: FolderOpen },
-      ],
-    },
-    {
-      label: "ความรู้และวิเคราะห์ผล",
-      items: [
-        { href: "/knowledge", label: "คลังความรู้ & Archive", icon: BookOpen },
-        { href: "/ai", label: "ผู้ช่วย AI", icon: Sparkles },
-        { href: "/reports", label: "รายงานผล (Reports)", icon: BarChart3 },
-      ],
-    },
-    {
-      label: "ระบบ",
-      items: [{ href: "/settings", label: "ตั้งค่า & Supabase", icon: Settings }],
-    },
+    { href: "/announcements", label: "ประกาศ", icon: Megaphone },
   ];
+
+  const secondaryNav = [
+    { href: "/calendar", label: "ปฏิทินงาน", icon: Calendar },
+    { href: "/files", label: "คลังไฟล์เอกสาร", icon: FolderOpen },
+    { href: "/knowledge", label: "คลังโน้ต & สรุปงาน", icon: BookOpen },
+    { href: "/ai", label: "ผู้ช่วย AI", icon: Sparkles },
+    { href: "/reports", label: "รายงานผล", icon: BarChart3 },
+    { href: "/settings", label: "ตั้งค่า", icon: Settings },
+  ];
+
+  const renderNavLink = (item: {
+    href: string;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+    badge?: number;
+  }) => {
+    const Icon = item.icon;
+    const active =
+      item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+    return (
+      <Link
+        key={item.href}
+        href={item.href}
+        onClick={() => setMobileOpen(false)}
+        className={`flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-medium transition ${
+          active
+            ? "bg-[#1E3A8A] font-semibold text-white shadow-sm"
+            : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+        }`}
+      >
+        <span className="flex items-center gap-3">
+          <Icon
+            className={`h-4 w-4 shrink-0 ${
+              active ? "text-blue-200" : "text-slate-400"
+            }`}
+          />
+          <span>{item.label}</span>
+        </span>
+        {item.badge !== undefined && (
+          <span
+            className={`rounded-full px-2 py-0.5 text-xs font-bold ${
+              active ? "bg-white/20 text-white" : "bg-blue-50 text-blue-700"
+            }`}
+          >
+            {item.badge}
+          </span>
+        )}
+      </Link>
+    );
+  };
 
   const SidebarContent = (
     <div className="flex h-full flex-col bg-white">
@@ -130,7 +150,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <p className="text-base font-bold tracking-tight text-slate-900">
               WORKSPACE
             </p>
-            <p className="text-xs text-slate-400">ศูนย์กลางการทำงาน</p>
+            <p className="text-xs text-slate-400">จัดการงานและทีม</p>
           </div>
         </Link>
         <button
@@ -141,92 +161,46 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </button>
       </div>
 
-      {/* Org & Live Supabase Pill */}
-      <div className="space-y-2.5 px-4 pt-4">
-        <div className="rounded-2xl border border-slate-200/80 bg-slate-50 px-3.5 py-3">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500">
-              พื้นที่ทำงานของฉัน
-            </span>
-            <span className="h-2 w-2 rounded-full bg-emerald-500" />
-          </div>
-          <p className="mt-1 text-sm font-bold text-slate-900">
-            All-in-One Workspace
-          </p>
-          <p className="text-xs text-slate-500">
-            สมาชิก {members.length} คน · {departments.length} กลุ่มงาน
-          </p>
-        </div>
-
-        <Link
-          href="/settings"
-          onClick={() => setMobileOpen(false)}
-          className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-100/70"
+      {/* Primary Quick Create Button in Sidebar */}
+      <div className="px-4 pt-4">
+        <button
+          onClick={() => {
+            setMobileOpen(false);
+            setCreateOpen(true);
+          }}
+          className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#1E3A8A] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800"
         >
-          <span className="flex items-center gap-2">
-            <Database className="h-3.5 w-3.5 text-emerald-600" />
-            <span>
-              {supabaseStatus === "connected"
-                ? "เชื่อม Supabase แล้ว"
-                : "สถานะ Supabase"}
-            </span>
-          </span>
-          <span className="text-xs font-bold text-emerald-700">
-            {lastSyncedAt ? lastSyncedAt : "Live"}
-          </span>
-        </Link>
+          <Plus className="h-4 w-4" />
+          <span>สร้างงานใหม่</span>
+        </button>
       </div>
 
       {/* Nav */}
       <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
-        {navGroups.map((group) => (
-          <div key={group.label}>
-            <p className="mb-1.5 px-3 text-xs font-semibold text-slate-400">
-              {group.label}
-            </p>
-            <div className="space-y-1">
-              {group.items.map((item) => {
-                const Icon = item.icon;
-                const active =
-                  item.href === "/"
-                    ? pathname === "/"
-                    : pathname.startsWith(item.href);
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    onClick={() => setMobileOpen(false)}
-                    className={`flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-medium transition ${
-                      active
-                        ? "bg-[#1E3A8A] font-semibold text-white shadow-sm"
-                        : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                    }`}
-                  >
-                    <span className="flex items-center gap-3">
-                      <Icon
-                        className={`h-4 w-4 shrink-0 ${
-                          active ? "text-blue-200" : "text-slate-400"
-                        }`}
-                      />
-                      <span>{item.label}</span>
-                    </span>
-                    {item.badge !== undefined && (
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-xs font-bold ${
-                          active
-                            ? "bg-white/20 text-white"
-                            : "bg-blue-50 text-blue-700"
-                        }`}
-                      >
-                        {item.badge}
-                      </span>
-                    )}
-                  </Link>
-                );
-              })}
-            </div>
-          </div>
-        ))}
+        <div>
+          <p className="mb-1.5 px-3 text-xs font-semibold text-slate-400">
+            เมนูหลัก
+          </p>
+          <div className="space-y-1">{primaryNav.map(renderNavLink)}</div>
+        </div>
+
+        <div>
+          <button
+            type="button"
+            onClick={() => setShowMoreTools((v) => !v)}
+            className="mb-1.5 flex w-full items-center justify-between px-3 text-xs font-semibold text-slate-400 hover:text-slate-600"
+          >
+            <span>เครื่องมือเสริม</span>
+            {showMoreTools ? (
+              <ChevronDown className="h-3.5 w-3.5" />
+            ) : (
+              <ChevronRight className="h-3.5 w-3.5" />
+            )}
+          </button>
+          {showMoreTools && (
+            <div className="space-y-1">{secondaryNav.map(renderNavLink)}</div>
+          )}
+        </div>
       </nav>
 
       {/* Real Logged-in User Footer */}
@@ -243,8 +217,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <p className="truncate text-sm font-bold text-slate-900">
                 {currentUser.name}
               </p>
-              <p className="truncate text-xs text-slate-500">
-                {currentUser.role}
+              <p className="flex items-center gap-1.5 truncate text-xs text-slate-500">
+                <span
+                  className={`h-2 w-2 shrink-0 rounded-full ${
+                    supabaseStatus === "connected"
+                      ? "bg-emerald-500"
+                      : "bg-slate-400"
+                  }`}
+                />
+                <span className="truncate">{currentUser.role}</span>
               </p>
             </div>
           </div>
@@ -313,7 +294,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               className="hidden items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-sm font-semibold text-blue-700 transition hover:bg-blue-100 md:flex"
             >
               <Sparkles className="h-4 w-4" />
-              <span>ผู้ช่วย AI</span>
+              <span>ถาม AI</span>
             </Link>
 
             <button
@@ -321,7 +302,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               className="flex items-center gap-1.5 rounded-xl bg-[#1E3A8A] px-3 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 sm:px-4"
             >
               <Plus className="h-4 w-4" />
-              <span className="hidden sm:inline">สร้างงานใหม่</span>
+              <span className="hidden sm:inline">สร้างงาน</span>
             </button>
 
             {/* Notifications */}
@@ -395,7 +376,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* Mobile Bottom Navigation Bar */}
         <nav className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-slate-200 bg-white/95 px-1 py-1.5 backdrop-blur-md md:hidden">
           {[
-            { href: "/", label: "ภาพรวม", icon: LayoutDashboard },
+            { href: "/", label: "หน้าแรก", icon: LayoutDashboard },
             { href: "/my-tasks", label: "งานฉัน", icon: CheckSquare },
             { href: "/tasks", label: "บอร์ดงาน", icon: KanbanSquare },
             { href: "/departments", label: "กลุ่มงาน", icon: Building2 },
