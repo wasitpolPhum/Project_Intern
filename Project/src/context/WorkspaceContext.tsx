@@ -794,7 +794,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       id: newTask.id,
       code: newTask.code,
       workspace_id: "ws-main",
-      department_id: newTask.departmentId,
+      department_id: newTask.departmentId || null,
       project_name: newTask.projectName,
       title: newTask.title,
       description: newTask.description,
@@ -825,9 +825,13 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         workspace_id: "ws-main",
         name: taskChannel.name,
         kind: taskChannel.kind,
-        department_id: taskChannel.departmentId,
+        department_id: taskChannel.departmentId || null,
         task_id: taskChannel.taskId,
         description: taskChannel.description,
+      });
+      await syncUpsert("channel_members", {
+        channel_id: taskChannel.id,
+        user_id: currentUser.id,
       });
       await syncInsert("calendar_events", {
         id: newCalendarEvent.id,
@@ -836,7 +840,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         event_date: newCalendarEvent.date,
         event_time: newCalendarEvent.time,
         event_type: newCalendarEvent.type,
-        department_id: newCalendarEvent.departmentId,
+        department_id: newCalendarEvent.departmentId || null,
         task_id: newTask.id,
       });
       await syncInsert("activity_logs", {

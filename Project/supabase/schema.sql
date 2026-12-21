@@ -53,7 +53,7 @@ CREATE TABLE IF NOT EXISTS public.departments (
 );
 
 CREATE TABLE IF NOT EXISTS public.department_members (
-  department_id TEXT NOT NULL REFERENCES public.departments(id) ON DELETE CASCADE,
+  department_id TEXT REFERENCES public.departments(id) ON DELETE CASCADE,
   user_id TEXT NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
   is_primary BOOLEAN NOT NULL DEFAULT TRUE,
   PRIMARY KEY (department_id, user_id)
@@ -64,7 +64,7 @@ CREATE TABLE IF NOT EXISTS public.tasks (
   id TEXT PRIMARY KEY,
   code TEXT NOT NULL,
   workspace_id TEXT NOT NULL DEFAULT 'ws-main' REFERENCES public.workspaces(id) ON DELETE CASCADE,
-  department_id TEXT NOT NULL REFERENCES public.departments(id) ON DELETE CASCADE,
+  department_id TEXT REFERENCES public.departments(id) ON DELETE CASCADE,
   project_name TEXT NOT NULL DEFAULT 'General Operations',
   title TEXT NOT NULL,
   description TEXT NOT NULL DEFAULT '',

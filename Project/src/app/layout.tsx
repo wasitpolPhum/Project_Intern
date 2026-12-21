@@ -6,11 +6,11 @@ import { WorkspaceProvider } from "@/context/WorkspaceContext";
 import { AuthGate } from "@/components/AuthGate";
 import { AppShell } from "@/components/AppShell";
 
-const fcMahaNakhon = localFont({
-  src: "../../public/fonts/FC Maha Nakhon Medium [Non-commercial].ttf",
+const fcMittraphap = localFont({
+  src: "../../public/fonts/FC Mittraphap [Non-commercial].ttf",
   weight: "100 900",
   style: "normal",
-  variable: "--font-mahanakhon",
+  variable: "--font-mittraphap",
   display: "swap",
 });
 
@@ -38,11 +38,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="th" className={`${fcMahaNakhon.variable} ${notoThai.variable}`}>
+    <html lang="th" className={`${fcMittraphap.variable} ${notoThai.variable}`}>
       <body
         style={{
           fontFamily:
-            "var(--font-mahanakhon), var(--font-thai), system-ui, sans-serif",
+            "var(--font-mittraphap), var(--font-thai), system-ui, sans-serif",
         }}
       >
         <WorkspaceProvider>

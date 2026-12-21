@@ -143,12 +143,12 @@ export default function DashboardPage() {
 
       {/* Quick Start Actions when empty */}
       {tasks.length === 0 && (
-        <div className="rounded-2xl border border-blue-200 bg-blue-50/50 p-6">
+        <div className="rounded-2xl border border-blue-200 bg-blue-50/50 p-5 sm:p-6">
           <h2 className="text-base font-bold text-slate-900">
-            เริ่มต้นใช้งาน WORKSPACE
+            เริ่มต้นใช้งาน WORKSPACE ได้เลย
           </h2>
           <p className="mt-1 text-sm text-slate-600">
-            ตอนนี้ยังไม่มีงานในระบบ คุณสามารถเริ่มต้นจากปุ่มลัดด้านล่างได้ทันที
+            สร้างงานส่วนตัวได้ทันทีโดยไม่ต้องรอเข้ากลุ่ม หรือสร้าง/เข้าร่วมกลุ่มงานเมื่อพร้อมทำงานร่วมกับทีม
           </p>
           <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <button
@@ -159,10 +159,36 @@ export default function DashboardPage() {
                 <Plus className="h-5 w-5" />
               </span>
               <div>
-                <p className="text-sm font-bold text-slate-900">สร้างงานแรก</p>
-                <p className="text-xs text-slate-500">กำหนดงานและ Checklist</p>
+                <p className="text-sm font-bold text-slate-900">สร้างงานใหม่ทันที</p>
+                <p className="text-xs text-slate-500">งานส่วนตัวหรือในกลุ่ม</p>
               </div>
             </button>
+
+            <Link
+              href="/departments"
+              className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-4 transition hover:border-blue-400 hover:shadow-sm"
+            >
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
+                <Layers className="h-5 w-5" />
+              </span>
+              <div>
+                <p className="text-sm font-bold text-slate-900">สร้าง / เข้ากลุ่มงาน</p>
+                <p className="text-xs text-slate-500">ใส่รหัสเชิญหรือตั้งทีมเอง</p>
+              </div>
+            </Link>
+
+            <Link
+              href="/tasks"
+              className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-4 transition hover:border-blue-400 hover:shadow-sm"
+            >
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-700">
+                <CheckCircle2 className="h-5 w-5" />
+              </span>
+              <div>
+                <p className="text-sm font-bold text-slate-900">บอร์ดติดตามงาน</p>
+                <p className="text-xs text-slate-500">ปรับสถานะใน 1 คลิก</p>
+              </div>
+            </Link>
 
             <Link
               href="/chat"
@@ -172,34 +198,8 @@ export default function DashboardPage() {
                 <MessageSquare className="h-5 w-5" />
               </span>
               <div>
-                <p className="text-sm font-bold text-slate-900">ห้องแชททีม</p>
-                <p className="text-xs text-slate-500">พูดคุยแยกตามแผนก</p>
-              </div>
-            </Link>
-
-            <Link
-              href="/announcements"
-              className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-4 transition hover:border-blue-400 hover:shadow-sm"
-            >
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-700">
-                <Megaphone className="h-5 w-5" />
-              </span>
-              <div>
-                <p className="text-sm font-bold text-slate-900">โพสต์ประกาศ</p>
-                <p className="text-xs text-slate-500">แจ้งข่าวและรับทราบ</p>
-              </div>
-            </Link>
-
-            <Link
-              href="/files"
-              className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-4 transition hover:border-blue-400 hover:shadow-sm"
-            >
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
-                <FolderOpen className="h-5 w-5" />
-              </span>
-              <div>
-                <p className="text-sm font-bold text-slate-900">คลังเอกสาร</p>
-                <p className="text-xs text-slate-500">อัปโหลดไฟล์งาน</p>
+                <p className="text-sm font-bold text-slate-900">ห้องแชททีม & งาน</p>
+                <p className="text-xs text-slate-500">คุยแยกตามงานและกลุ่ม</p>
               </div>
             </Link>
           </div>

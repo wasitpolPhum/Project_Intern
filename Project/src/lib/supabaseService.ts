@@ -279,7 +279,7 @@ export async function fetchWorkspaceFromSupabase(): Promise<SupabaseHydrationPay
       code: t.code,
       title: t.title,
       description: t.description ?? "",
-      departmentId: t.department_id,
+      departmentId: t.department_id ?? "",
       projectName: t.project_name ?? "General Operations",
       createdById: t.created_by_id,
       assigneeIds: assignees.filter((a) => a.task_id === t.id).map((a) => a.user_id),

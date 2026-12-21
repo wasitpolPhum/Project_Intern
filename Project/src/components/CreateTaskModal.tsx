@@ -98,7 +98,7 @@ export function CreateTaskModal({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !departmentId) return;
+    if (!title.trim()) return;
     const task = createTask({
       title: title.trim(),
       description: description.trim(),
@@ -193,6 +193,7 @@ export function CreateTaskModal({
                 onChange={(e) => setDepartmentId(e.target.value)}
                 className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-900 outline-none focus:border-[#1E3A8A]"
               >
+                <option value="">งานส่วนตัว (ไม่ต้องเข้ากลุ่ม)</option>
                 {departments.map((d) => (
                   <option key={d.id} value={d.id}>
                     {d.name}
