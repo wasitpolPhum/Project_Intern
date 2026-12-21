@@ -35,7 +35,7 @@ export function CreateTaskModal({
   const [title, setTitle] = useState(initialTitle);
   const [description, setDescription] = useState(initialDescription);
   const [departmentId, setDepartmentId] = useState(
-    initialDepartmentId || departments[0]?.id || "dept-uni"
+    initialDepartmentId || departments[0]?.id || ""
   );
   const [showQuickGroup, setShowQuickGroup] = useState(false);
   const [quickGroupName, setQuickGroupName] = useState("");
@@ -56,7 +56,7 @@ export function CreateTaskModal({
     if (open) {
       setTitle(initialTitle);
       setDescription(initialDescription);
-      setDepartmentId(initialDepartmentId || departments[0]?.id || "dept-uni");
+      setDepartmentId(initialDepartmentId || departments[0]?.id || "");
       setDueDate(initialDueDate);
       setAssigneeIds([currentUser.id]);
     }
@@ -98,7 +98,7 @@ export function CreateTaskModal({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim()) return;
+    if (!title.trim() || !departmentId) return;
     const task = createTask({
       title: title.trim(),
       description: description.trim(),

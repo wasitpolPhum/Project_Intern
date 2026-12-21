@@ -78,7 +78,6 @@ export async function ensureUserProfile(authUser: User): Promise<void> {
   const meta = (authUser.user_metadata ?? {}) as Record<string, string | undefined>;
   const name =
     meta.full_name?.trim() || authUser.email?.split("@")[0] || "Workspace User";
-  const deptId = meta.department_id?.trim() || "dept-ops";
   const title = meta.title?.trim() || "Team Member";
   const initials = name.replace(/\s+/g, "").slice(0, 2).toUpperCase() || "WU";
 
@@ -93,7 +92,7 @@ export async function ensureUserProfile(authUser: User): Promise<void> {
     name,
     email: authUser.email ?? `${authUser.id}@workspace.local`,
     role,
-    primary_department_id: deptId,
+    primary_department_id: null,
     title,
     initials,
     avatar_color: "#1E3A8A",
@@ -104,12 +103,6 @@ export async function ensureUserProfile(authUser: User): Promise<void> {
     workspace_id: "ws-main",
     user_id: authUser.id,
     role,
-  });
-
-  await supabase.from("department_members").upsert({
-    department_id: deptId,
-    user_id: authUser.id,
-    is_primary: true,
   });
 }
 
@@ -252,7 +245,7 @@ export async function fetchWorkspaceFromSupabase(): Promise<SupabaseHydrationPay
       name: p.name,
       email: p.email,
       role: p.role,
-      primaryDepartmentId: p.primary_department_id ?? depts[0]?.id ?? "dept-ops",
+      primaryDepartmentId: p.primary_department_id ?? depts[0]?.id ?? "",
       departmentIds: deptMembers
         .filter((dm) => dm.user_id === p.id)
         .map((dm) => dm.department_id),

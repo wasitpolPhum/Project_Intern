@@ -284,7 +284,7 @@ export default function WorkGroupsPage() {
           <p className="text-xs text-slate-600">
             กรอกรหัสเข้าร่วมกลุ่มที่ได้รับจากเพื่อนหรือหัวหน้าทีม (เช่น{" "}
             <code className="rounded bg-white px-1.5 py-0.5 font-mono font-bold">
-              TEAM-UNI
+              TEAM-A7K9P
             </code>
             ) เพื่อเข้าเป็นสมาชิกและเห็นงานในกลุ่มทันที
           </p>
@@ -293,7 +293,7 @@ export default function WorkGroupsPage() {
               required
               value={joinCodeInput}
               onChange={(e) => setJoinCodeInput(e.target.value)}
-              placeholder="กรอกรหัสเข้าร่วมกลุ่ม เช่น TEAM-UNI"
+              placeholder="กรอกรหัสเข้าร่วมกลุ่ม เช่น TEAM-A7K9P"
               className="flex-1 rounded-xl border border-slate-200 bg-white px-4 py-2.5 font-mono text-sm uppercase outline-none focus:border-emerald-600"
             />
             <button

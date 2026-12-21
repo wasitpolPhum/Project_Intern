@@ -24,6 +24,7 @@ const CATEGORIES: Array<"All" | Announcement["category"]> = [
 export default function AnnouncementsPage() {
   const {
     announcements,
+    departments,
     members,
     currentUser,
     createAnnouncement,
@@ -37,6 +38,7 @@ export default function AnnouncementsPage() {
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
   const [newCat, setNewCat] = useState<Announcement["category"]>("General");
+  const [targetDeptId, setTargetDeptId] = useState(departments[0]?.id ?? "");
   const [pinOnCreate, setPinOnCreate] = useState(false);
   const [commentInputs, setCommentInputs] = useState<Record<string, string>>({});
 
@@ -48,7 +50,13 @@ export default function AnnouncementsPage() {
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || !content.trim()) return;
-    createAnnouncement(title, content, newCat, pinOnCreate);
+    createAnnouncement(
+      title,
+      content,
+      newCat,
+      pinOnCreate,
+      targetDeptId || departments[0]?.id
+    );
     setTitle("");
     setContent("");
     setPinOnCreate(false);
@@ -149,6 +157,19 @@ export default function AnnouncementsPage() {
                       </option>
                     ))}
                   </select>
+                  {departments.length > 0 && (
+                    <select
+                      value={targetDeptId || departments[0]?.id || ""}
+                      onChange={(e) => setTargetDeptId(e.target.value)}
+                      className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700"
+                    >
+                      {departments.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          กลุ่ม: {d.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                   <label className="flex cursor-pointer items-center gap-1.5 text-xs font-medium text-slate-600">
                     <input
                       type="checkbox"

@@ -322,53 +322,147 @@ ALTER TABLE public.project_archives ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.notifications ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.activity_logs ENABLE ROW LEVEL SECURITY;
 
--- Authenticated RLS Policies (Public read-only on workspaces/departments for Sign Up screen)
-DROP POLICY IF EXISTS "Allow workspace access" ON public.workspaces;
-CREATE POLICY "Workspaces readable by all" ON public.workspaces
-  FOR SELECT TO anon, authenticated USING (true);
-CREATE POLICY "Workspaces writable by authenticated" ON public.workspaces
-  FOR ALL TO authenticated USING ((select auth.uid()) IS NOT NULL) WITH CHECK ((select auth.uid()) IS NOT NULL);
-
-DROP POLICY IF EXISTS "Allow workspace access" ON public.departments;
-CREATE POLICY "Departments readable by all" ON public.departments
-  FOR SELECT TO anon, authenticated USING (true);
-CREATE POLICY "Departments writable by authenticated" ON public.departments
-  FOR ALL TO authenticated USING ((select auth.uid()) IS NOT NULL) WITH CHECK ((select auth.uid()) IS NOT NULL);
-
-DO $$
-DECLARE
-  tbl TEXT;
-BEGIN
-  FOREACH tbl IN ARRAY ARRAY[
-    'profiles', 'workspace_members', 'department_members',
-    'tasks', 'task_assignees', 'task_subtasks', 'task_comments', 'submissions',
-    'revision_items', 'channels', 'channel_members', 'messages', 'files',
-    'file_versions', 'announcements', 'announcement_reads', 'announcement_comments',
-    'calendar_events', 'knowledge_documents', 'project_archives',
-    'notifications', 'activity_logs'
-  ]
-  LOOP
-    EXECUTE format('DROP POLICY IF EXISTS "Allow workspace access" ON public.%I;', tbl);
-    EXECUTE format('DROP POLICY IF EXISTS "Authenticated workspace access" ON public.%I;', tbl);
-    EXECUTE format(
-      'CREATE POLICY "Authenticated workspace access" ON public.%I FOR ALL TO authenticated USING ((select auth.uid()) IS NOT NULL) WITH CHECK ((select auth.uid()) IS NOT NULL);',
-      tbl
-    );
-  END LOOP;
-END $$;
-
--- Auto-create profile & memberships when a user signs up via Supabase Auth
+-- Enable Row Level Security (RLS) on all public tables and isolate per-user / per-group data
 CREATE SCHEMA IF NOT EXISTS private;
 
+CREATE OR REPLACE FUNCTION private.is_dept_member(p_dept_id TEXT)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+  SELECT
+    (SELECT auth.uid()) IS NOT NULL
+    AND p_dept_id IS NOT NULL
+    AND (
+      EXISTS (
+        SELECT 1 FROM public.departments d
+        WHERE d.id = p_dept_id AND d.head_id = (SELECT auth.uid())::text
+      )
+      OR EXISTS (
+        SELECT 1 FROM public.department_members dm
+        WHERE dm.department_id = p_dept_id AND dm.user_id = (SELECT auth.uid())::text
+      )
+    );
+$$;
+
+CREATE OR REPLACE FUNCTION private.shares_dept_with(p_user_id TEXT)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+  SELECT
+    (SELECT auth.uid()) IS NOT NULL
+    AND (
+      p_user_id = (SELECT auth.uid())::text
+      OR EXISTS (
+        SELECT 1
+        FROM public.department_members dm_self
+        JOIN public.department_members dm_other
+          ON dm_self.department_id = dm_other.department_id
+        WHERE dm_self.user_id = (SELECT auth.uid())::text
+          AND dm_other.user_id = p_user_id
+      )
+    );
+$$;
+
+CREATE OR REPLACE FUNCTION public.join_department_by_code(p_code TEXT)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_uid TEXT := (SELECT auth.uid())::text;
+  v_clean TEXT := UPPER(TRIM(COALESCE(p_code, '')));
+  v_dept RECORD;
+  v_already BOOLEAN;
+BEGIN
+  IF v_uid IS NULL THEN
+    RETURN jsonb_build_object('ok', FALSE, 'message', 'กรุณาเข้าสู่ระบบก่อนเข้าร่วมกลุ่ม');
+  END IF;
+
+  IF v_clean = '' THEN
+    RETURN jsonb_build_object('ok', FALSE, 'message', 'กรุณากรอกรหัสเข้าร่วมกลุ่ม');
+  END IF;
+
+  SELECT id, name INTO v_dept
+  FROM public.departments
+  WHERE UPPER(COALESCE(join_code, '')) = v_clean
+  LIMIT 1;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', FALSE, 'message', format('ไม่พบกลุ่มที่มีรหัส "%s"', v_clean));
+  END IF;
+
+  SELECT EXISTS (
+    SELECT 1 FROM public.department_members
+    WHERE department_id = v_dept.id AND user_id = v_uid
+  ) INTO v_already;
+
+  INSERT INTO public.department_members (department_id, user_id, is_primary)
+  VALUES (v_dept.id, v_uid, FALSE)
+  ON CONFLICT (department_id, user_id) DO NOTHING;
+
+  INSERT INTO public.channel_members (channel_id, user_id)
+  SELECT c.id, v_uid
+  FROM public.channels c
+  WHERE c.department_id = v_dept.id AND c.kind = 'department'
+  ON CONFLICT (channel_id, user_id) DO NOTHING;
+
+  RETURN jsonb_build_object(
+    'ok', TRUE,
+    'dept_id', v_dept.id,
+    'dept_name', v_dept.name,
+    'already', v_already,
+    'message', CASE
+      WHEN v_already THEN format('คุณอยู่ในกลุ่ม "%s" อยู่แล้ว', v_dept.name)
+      ELSE format('เข้าร่วมกลุ่ม "%s" สำเร็จแล้ว', v_dept.name)
+    END
+  );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.join_department_by_code(TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.join_department_by_code(TEXT) TO authenticated;
+
+-- Workspaces
+DROP POLICY IF EXISTS "Allow workspace access" ON public.workspaces;
+DROP POLICY IF EXISTS "Workspaces readable by all" ON public.workspaces;
+DROP POLICY IF EXISTS "Workspaces writable by authenticated" ON public.workspaces;
+CREATE POLICY "Workspaces readable by authenticated" ON public.workspaces
+  FOR SELECT TO authenticated USING ((SELECT auth.uid()) IS NOT NULL);
+
+-- Departments (strictly per-creator / per-member)
+DROP POLICY IF EXISTS "Allow workspace access" ON public.departments;
+DROP POLICY IF EXISTS "Departments readable by all" ON public.departments;
+DROP POLICY IF EXISTS "Departments writable by authenticated" ON public.departments;
+CREATE POLICY "Departments strict select" ON public.departments
+  FOR SELECT TO authenticated
+  USING (head_id = (SELECT auth.uid())::text OR private.is_dept_member(id));
+CREATE POLICY "Departments strict insert" ON public.departments
+  FOR INSERT TO authenticated
+  WITH CHECK (head_id = (SELECT auth.uid())::text);
+CREATE POLICY "Departments strict update" ON public.departments
+  FOR UPDATE TO authenticated
+  USING (head_id = (SELECT auth.uid())::text OR private.is_dept_member(id))
+  WITH CHECK (head_id IS NOT NULL);
+CREATE POLICY "Departments strict delete" ON public.departments
+  FOR DELETE TO authenticated
+  USING (head_id = (SELECT auth.uid())::text OR private.is_dept_member(id));
+
+-- Auto-create profile when a user signs up (no default group assigned)
 CREATE OR REPLACE FUNCTION private.handle_new_user()
 RETURNS TRIGGER
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, pg_temp
 AS $$
 DECLARE
   v_name TEXT;
-  v_dept TEXT;
   v_title TEXT;
   v_initials TEXT;
   v_role TEXT;
@@ -379,10 +473,6 @@ BEGIN
   v_name := COALESCE(
     NULLIF(TRIM(NEW.raw_user_meta_data->>'full_name'), ''),
     SPLIT_PART(NEW.email, '@', 1)
-  );
-  v_dept := COALESCE(
-    NULLIF(TRIM(NEW.raw_user_meta_data->>'department_id'), ''),
-    'dept-ops'
   );
   v_title := COALESCE(
     NULLIF(TRIM(NEW.raw_user_meta_data->>'title'), ''),
@@ -405,7 +495,7 @@ BEGIN
   INSERT INTO public.profiles (
     id, auth_user_id, name, email, role, primary_department_id, title, initials, avatar_color, is_online
   ) VALUES (
-    NEW.id::text, NEW.id, v_name, NEW.email, v_role, v_dept, v_title, v_initials, v_color, TRUE
+    NEW.id::text, NEW.id, v_name, NEW.email, v_role, NULL, v_title, v_initials, v_color, TRUE
   )
   ON CONFLICT (id) DO UPDATE SET
     auth_user_id = EXCLUDED.auth_user_id,
@@ -415,15 +505,6 @@ BEGIN
   INSERT INTO public.workspace_members (workspace_id, user_id, role)
   VALUES ('ws-main', NEW.id::text, v_role)
   ON CONFLICT (workspace_id, user_id) DO NOTHING;
-
-  INSERT INTO public.department_members (department_id, user_id, is_primary)
-  VALUES (v_dept, NEW.id::text, TRUE)
-  ON CONFLICT (department_id, user_id) DO NOTHING;
-
-  INSERT INTO public.channel_members (channel_id, user_id)
-  SELECT id, NEW.id::text FROM public.channels
-  WHERE kind = 'organization' OR department_id = v_dept
-  ON CONFLICT (channel_id, user_id) DO NOTHING;
 
   RETURN NEW;
 END;

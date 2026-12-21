@@ -69,13 +69,15 @@ export default function AIAssistantPage() {
       q.includes("ออกแบบแบนเนอร์") ||
       q.includes("แตก checklist")
     ) {
-      const targetDept = q.includes("design") || q.includes("ออกแบบ")
-        ? "dept-des"
-        : q.includes("finance") || q.includes("งบ")
-        ? "dept-fin"
-        : "dept-mkt";
-      const deptName =
-        departments.find((d) => d.id === targetDept)?.name ?? "Design";
+      const matchedDept =
+        departments.find(
+          (d) =>
+            q.includes(d.name.toLowerCase()) ||
+            q.includes(d.shortName.toLowerCase()) ||
+            q.includes((d.category ?? "").toLowerCase())
+        ) ?? departments[0];
+      const targetDept = matchedDept?.id ?? "";
+      const deptName = matchedDept?.name ?? "กลุ่มงานของคุณ";
       return {
         id: `ai-${Date.now()}`,
         role: "assistant",

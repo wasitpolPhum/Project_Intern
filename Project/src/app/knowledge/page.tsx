@@ -31,13 +31,19 @@ function KnowledgeInner() {
 
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState<KnowledgeDoc["category"]>("SOP");
-  const [deptId, setDeptId] = useState("dept-ops");
+  const [deptId, setDeptId] = useState(departments[0]?.id ?? "");
   const [summary, setSummary] = useState("");
   const [body, setBody] = useState("");
 
   useEffect(() => {
     if (searchParams.get("tab") === "archive") setTab("archive");
   }, [searchParams]);
+
+  useEffect(() => {
+    if ((!deptId || !departments.some((d) => d.id === deptId)) && departments[0]) {
+      setDeptId(departments[0].id);
+    }
+  }, [departments, deptId]);
 
   const filteredDocs = knowledgeDocs.filter((d) => {
     const q = search.trim().toLowerCase();

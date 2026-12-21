@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   FileSpreadsheet,
   FileText,
@@ -37,9 +37,15 @@ export default function FilesPage() {
   const [newFolder, setNewFolder] =
     useState<WorkspaceFile["folder"]>("02. Marketing");
   const [newType, setNewType] = useState<WorkspaceFile["fileType"]>("pdf");
-  const [newDeptId, setNewDeptId] = useState("dept-mkt");
+  const [newDeptId, setNewDeptId] = useState(departments[0]?.id ?? "");
   const [newDesc, setNewDesc] = useState("");
   const [versionNote, setVersionNote] = useState("");
+
+  useEffect(() => {
+    if ((!newDeptId || !departments.some((d) => d.id === newDeptId)) && departments[0]) {
+      setNewDeptId(departments[0].id);
+    }
+  }, [departments, newDeptId]);
 
   const filtered = files.filter((f) => {
     if (folder !== "All" && f.folder !== folder) return false;

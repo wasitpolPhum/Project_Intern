@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Calendar as CalendarIcon, Clock, Plus } from "lucide-react";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { TaskModal } from "@/components/TaskModal";
@@ -14,7 +14,13 @@ export default function CalendarPage() {
   const [title, setTitle] = useState("");
   const [time, setTime] = useState("10:00");
   const [type, setType] = useState<CalendarEvent["type"]>("meeting");
-  const [deptId, setDeptId] = useState("dept-ops");
+  const [deptId, setDeptId] = useState(departments[0]?.id ?? "");
+
+  useEffect(() => {
+    if ((!deptId || !departments.some((d) => d.id === deptId)) && departments[0]) {
+      setDeptId(departments[0].id);
+    }
+  }, [departments, deptId]);
 
   // December 2026 starts on Tuesday (index 2: Sun=0, Mon=1, Tue=2) and has 31 days
   const daysInDec = Array.from({ length: 31 }, (_, i) => i + 1);

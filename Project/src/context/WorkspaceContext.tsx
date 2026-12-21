@@ -132,7 +132,8 @@ interface WorkspaceContextValue extends WorkspaceState {
     title: string,
     content: string,
     category: Announcement["category"],
-    isPinned: boolean
+    isPinned: boolean,
+    departmentId?: string
   ) => void;
   toggleAcknowledgeAnnouncement: (announcementId: string) => void;
   togglePinAnnouncement: (announcementId: string) => void;
@@ -364,7 +365,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       email: authUserEmail ?? "",
       role: "Admin",
       departmentIds: state.departments[0] ? [state.departments[0].id] : [],
-      primaryDepartmentId: state.departments[0]?.id ?? "dept-ops",
+      primaryDepartmentId: state.departments[0]?.id ?? "",
       title: "Team Member",
       initials: (authUserEmail ?? "US").slice(0, 2).toUpperCase(),
       avatarColor: "#1E3A8A",
@@ -428,6 +429,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     const initialMembers = Array.from(
       new Set([currentUser.id, headId, ...(memberIds ?? [])].filter(Boolean))
     );
+    const resolvedHeadId = headId || currentUser.id;
     const dept: Department = {
       id: newId,
       name: name.trim(),
@@ -438,7 +440,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       color,
       badgeBg: "bg-blue-50",
       badgeText: "text-blue-700",
-      headId,
+      headId: resolvedHeadId,
     };
     const ch: Channel = {
       id: `ch-${newId}`,
@@ -460,7 +462,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       color: dept.color,
       badge_bg: dept.badgeBg,
       badge_text: dept.badgeText,
-      head_id: headId || null,
+      head_id: resolvedHeadId,
     }).then(async () => {
       await syncInsert("channels", {
         id: ch.id,
@@ -650,57 +652,41 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     const clean = code.trim().toUpperCase();
     if (!clean) return { ok: false, message: "กรุณากรอกรหัสเข้าร่วมกลุ่ม" };
 
-    let target = state.departments.find(
-      (d) => (d.joinCode ?? "").toUpperCase() === clean
-    );
-    if (!target && supabase) {
-      const { data } = await supabase
-        .from("departments")
-        .select("*")
-        .ilike("join_code", clean)
-        .maybeSingle();
-      if (data) {
-        target = {
-          id: data.id,
-          name: data.name,
-          shortName: data.short_name,
-          description: data.description ?? "",
-          category: data.category ?? "ทั่วไป",
-          joinCode: data.join_code ?? undefined,
-          color: data.color,
-          badgeBg: data.badge_bg,
-          badgeText: data.badge_text,
-          headId: data.head_id ?? "",
+    if (supabase) {
+      const { data, error } = await supabase.rpc("join_department_by_code", {
+        p_code: clean,
+      });
+      if (error) {
+        return { ok: false, message: error.message };
+      }
+      const res = (data ?? {}) as {
+        ok?: boolean;
+        message?: string;
+        dept_id?: string;
+      };
+      if (res.ok) {
+        await refreshFromSupabase();
+        return {
+          ok: true,
+          message: res.message ?? "เข้าร่วมกลุ่มสำเร็จแล้ว",
+          deptId: res.dept_id,
         };
       }
+      return {
+        ok: false,
+        message: res.message ?? `ไม่พบกลุ่มที่มีรหัส "${clean}"`,
+      };
     }
+
+    const target = state.departments.find(
+      (d) => (d.joinCode ?? "").toUpperCase() === clean
+    );
     if (!target) {
       return { ok: false, message: `ไม่พบกลุ่มที่มีรหัส "${clean}"` };
     }
-
-    const alreadyIn = currentUser.departmentIds.includes(target.id);
-    if (!alreadyIn) {
-      await syncUpsert("department_members", {
-        department_id: target.id,
-        user_id: currentUser.id,
-        is_primary: false,
-      });
-      const deptChannel = state.channels.find(
-        (c) => c.kind === "department" && c.departmentId === target!.id
-      );
-      if (deptChannel) {
-        await syncUpsert("channel_members", {
-          channel_id: deptChannel.id,
-          user_id: currentUser.id,
-        });
-      }
-      await refreshFromSupabase();
-    }
     return {
       ok: true,
-      message: alreadyIn
-        ? `คุณอยู่ในกลุ่ม "${target.name}" อยู่แล้ว`
-        : `เข้าร่วมกลุ่ม "${target.name}" สำเร็จแล้ว`,
+      message: `เข้าร่วมกลุ่ม "${target.name}" สำเร็จแล้ว`,
       deptId: target.id,
     };
   };
@@ -1047,13 +1033,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     const logId = `log-${Date.now()}`;
     const submittedAt = nowLabel();
     const dept = state.departments.find((d) => d.id === target.departmentId);
-    const folderMap: Record<string, WorkspaceFile["folder"]> = {
-      "dept-mkt": "02. Marketing",
-      "dept-des": "03. Design",
-      "dept-fin": "04. Finance",
-      "dept-ops": "05. Operations",
-    };
-    const folder = folderMap[target.departmentId] ?? "06. Projects";
+    const folder: WorkspaceFile["folder"] = "06. Projects";
     const fileType = fileName.endsWith(".xlsx")
       ? "xlsx"
       : fileName.endsWith(".docx")
@@ -1367,14 +1347,17 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     title: string,
     content: string,
     category: Announcement["category"],
-    isPinned: boolean
+    isPinned: boolean,
+    departmentId?: string
   ) => {
+    const targetDeptId = departmentId ?? state.departments[0]?.id;
     const newAnn: Announcement = {
       id: `ann-${Date.now()}`,
       category,
       title: title.trim(),
       content: content.trim(),
       authorId: currentUser.id,
+      departmentId: targetDeptId,
       createdAt: nowLabel(),
       isPinned,
       acknowledgedByIds: [currentUser.id],
@@ -1392,6 +1375,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       title: newAnn.title,
       content: newAnn.content,
       author_id: newAnn.authorId,
+      department_id: targetDeptId ?? null,
       created_at_label: newAnn.createdAt,
       is_pinned: newAnn.isPinned,
       reactions: newAnn.reactions,

@@ -37,7 +37,7 @@ function ChatPageInner() {
   } = useWorkspace();
 
   const [activeChannelId, setActiveChannelId] = useState(
-    channels[1]?.id ?? channels[0]?.id ?? "ch-general"
+    channels[0]?.id ?? ""
   );
   const [channelSearch, setChannelSearch] = useState("");
   const [msgSearch, setMsgSearch] = useState("");
@@ -77,8 +77,8 @@ function ChatPageInner() {
 
   if (!activeChannel) {
     return (
-      <div className="mx-auto max-w-4xl rounded-2xl border border-slate-200 bg-white p-12 text-center text-xs text-slate-500">
-        กำลังโหลดห้องสนทนาจาก Supabase...
+      <div className="mx-auto max-w-4xl rounded-2xl border border-slate-200 bg-white p-12 text-center text-sm text-slate-500">
+        ยังไม่มีห้องแชทในกลุ่มของคุณ กรุณาสร้างหรือเข้าร่วมกลุ่มในหน้า กลุ่มงานและทีม
       </div>
     );
   }
