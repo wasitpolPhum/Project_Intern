@@ -242,7 +242,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   );
 
   return (
-    <div className="flex min-h-screen bg-[#F8FAFC]">
+    <div className="flex h-[100dvh] overflow-hidden bg-[#F8FAFC] md:h-auto md:min-h-screen md:overflow-visible">
       {/* Desktop Sidebar */}
       <aside className="hidden w-64 shrink-0 border-r border-slate-200 bg-white lg:block">
         <div className="sticky top-0 h-screen w-64">{SidebarContent}</div>
@@ -262,9 +262,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       )}
 
       {/* Main Column */}
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {/* Topbar */}
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-2 border-b border-slate-200 bg-white/95 px-3 backdrop-blur-md sm:gap-4 sm:px-6">
+        <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between gap-2 border-b border-slate-200 bg-white/95 px-3 backdrop-blur-md sm:gap-4 sm:px-6">
           <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
             <button
               onClick={() => setMobileOpen(true)}
@@ -372,10 +372,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </header>
 
         {/* Page Content */}
-        <main className="flex-1 p-3 pb-24 sm:p-6 md:pb-8">{children}</main>
+        <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 pb-5 sm:p-6 md:overflow-visible md:pb-8">
+          {children}
+        </main>
 
-        {/* Mobile Bottom Navigation Bar */}
-        <nav className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-slate-200 bg-white/95 px-1 pb-[max(0.45rem,env(safe-area-inset-bottom))] pt-1.5 backdrop-blur-md md:hidden">
+        {/* Mobile Bottom Navigation Bar (Docked in Flex Shell — never floats on iOS) */}
+        <nav className="z-30 flex shrink-0 items-center justify-around border-t border-slate-200 bg-white px-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1.5 md:hidden">
           {[
             { href: "/", label: "หน้าแรก", icon: LayoutDashboard },
             { href: "/my-tasks", label: "งานฉัน", icon: CheckSquare },

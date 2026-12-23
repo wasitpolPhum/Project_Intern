@@ -34,7 +34,7 @@
     font-feature-settings: "kern" 1, "liga" 1, "ccmp" 1, "mark" 1, "mkmk" 1;
     line-height: 1.65;
     letter-spacing: 0.015em;
-    overflow-x: hidden;
+    overflow-x: clip;
   }
 
   input,
