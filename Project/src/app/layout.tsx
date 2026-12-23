@@ -3,8 +3,7 @@ import localFont from "next/font/local";
 import { Noto_Sans_Thai } from "next/font/google";
 import "./globals.css";
 import { WorkspaceProvider } from "@/context/WorkspaceContext";
-import { AuthGate } from "@/components/AuthGate";
-import { AppShell } from "@/components/AppShell";
+import { RouteFrame } from "@/components/RouteFrame";
 
 const fcMotorway = localFont({
   src: [
@@ -65,9 +64,7 @@ export default function RootLayout({
         }}
       >
         <WorkspaceProvider>
-          <AuthGate>
-            <AppShell>{children}</AppShell>
-          </AuthGate>
+          <RouteFrame>{children}</RouteFrame>
         </WorkspaceProvider>
       </body>
     </html>
