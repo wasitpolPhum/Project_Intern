@@ -1,13 +1,17 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   CheckCircle2,
   FileText,
+  KeyRound,
   ListChecks,
+  Loader2,
+  RotateCcw,
   Send,
   Sparkles,
+  X,
 } from "lucide-react";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { calcTaskProgress, formatThaiShortDate } from "@/lib/utils";
@@ -27,16 +31,23 @@ interface AIMessage {
   id: string;
   role: "user" | "assistant";
   content: string;
+  modelLabel?: string;
   sources?: Array<{ label: string; href: string }>;
   proposedTask?: ProposedTask;
 }
 
 const SUGGESTED_PROMPTS = [
   "วันนี้ฉันมีงานอะไรที่ต้องทำบ้าง?",
-  "สรุปว่าทีม Design ทำงานไปถึงไหนแล้ว",
-  "มีงานไหนรอตรวจสอบหรือถูกส่งกลับแก้ไขบ้าง?",
-  "ค้นหาเอกสารและข้อความเกี่ยวกับกิจกรรม Townhall",
-  "ช่วยสร้างงานออกแบบแบนเนอร์โปรโมทกิจกรรมให้ฝ่าย Design",
+  "สรุปภาพรวมและความคืบหน้าของทุกกลุ่มงาน",
+  "มีงานไหนรอตรวจหรือใกล้ถึงกำหนดส่งบ้าง?",
+  "ช่วยร่างงานและแตก Checklist สำหรับโปรเจกต์ใหม่",
+  "ช่วยค้นหาและสรุปไฟล์กับข้อความล่าสุดในระบบ",
+];
+
+const MODEL_OPTIONS = [
+  { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash (เร็ว)" },
+  { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro (วิเคราะห์ลึก)" },
+  { id: "gemini-2.0-flash", label: "Gemini 2.0 Flash" },
 ];
 
 export default function AIAssistantPage() {
@@ -44,9 +55,11 @@ export default function AIAssistantPage() {
     currentUser,
     tasks,
     departments,
+    members,
     files,
     messages,
     channels,
+    announcements,
     createTask,
   } = useWorkspace();
 
@@ -54,19 +67,71 @@ export default function AIAssistantPage() {
     {
       id: "ai-welcome",
       role: "assistant",
-      content: `สวัสดีคุณ ${currentUser.name} ครับ! ผมคือ Workspace AI ที่เชื่อมต่อกับข้อมูลงาน แชท และคลังเอกสารจริงในระบบของคุณ\n\nคุณสามารถถามสรุปงานประจำวัน ตรวจสอบความคืบหน้าของแต่ละแผนก ค้นหาเอกสารย้อนหลัง หรือสั่งให้ผมช่วยร่างงานและ Checklist (โดยจะให้คุณกดยืนยันก่อนสร้างงานจริงทุกครั้ง) ได้เลยครับ`,
+      content: `สวัสดีคุณ ${currentUser.name} ครับ! ผมคือ Workspace AI ที่เชื่อมต่อกับ **Google Gemini** และข้อมูลจริงในบัญชีของคุณ\n\nคุณสามารถถามสรุปงานประจำวัน วิเคราะห์ความคืบหน้าของกลุ่มงาน ค้นหาไฟล์หรือข้อความแชท หรือสั่งให้ Gemini ช่วยวางแผนและแตก Checklist เป็นงานจริงได้ทันที`,
     },
   ]);
   const [input, setInput] = useState("");
+  const [sending, setSending] = useState(false);
 
-  const buildAnswer = (query: string): AIMessage => {
+  // Gemini API Key & Model state
+  const [hasServerKey, setHasServerKey] = useState(false);
+  const [localApiKey, setLocalApiKey] = useState("");
+  const [keyInput, setKeyInput] = useState("");
+  const [showKeyPanel, setShowKeyPanel] = useState(false);
+  const [selectedModel, setSelectedModel] = useState("gemini-2.5-flash");
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      const savedKey = localStorage.getItem("workspace_gemini_api_key") ?? "";
+      if (savedKey) {
+        setLocalApiKey(savedKey);
+        setKeyInput(savedKey);
+      }
+    } catch {
+      // ignore storage errors
+    }
+
+    void fetch("/api/ai/chat")
+      .then((r) => r.json())
+      .then((res: { hasServerKey?: boolean }) => {
+        setHasServerKey(Boolean(res.hasServerKey));
+      })
+      .catch(() => {
+        setHasServerKey(false);
+      });
+  }, []);
+
+  const isGeminiReady = hasServerKey || Boolean(localApiKey.trim());
+
+  const saveLocalKey = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = keyInput.trim();
+    try {
+      if (trimmed) {
+        localStorage.setItem("workspace_gemini_api_key", trimmed);
+      } else {
+        localStorage.removeItem("workspace_gemini_api_key");
+      }
+    } catch {
+      // ignore storage errors
+    }
+    setLocalApiKey(trimmed);
+    setShowKeyPanel(false);
+    setStatusNotice(
+      trimmed ? "บันทึก Gemini API Key สำเร็จ พร้อมใช้งานแล้ว" : "ล้าง Gemini API Key แล้ว"
+    );
+    setTimeout(() => setStatusNotice(null), 3000);
+  };
+
+  // Local fallback if no Gemini key is provided yet
+  const buildLocalFallback = (query: string): AIMessage => {
     const q = query.toLowerCase();
 
-    // 1. Create / generate task intent (Ask for confirmation first!)
     if (
       q.includes("สร้างงาน") ||
+      q.includes("ร่างงาน") ||
       q.includes("create task") ||
-      q.includes("ออกแบบแบนเนอร์") ||
       q.includes("แตก checklist")
     ) {
       const matchedDept =
@@ -76,40 +141,37 @@ export default function AIAssistantPage() {
             q.includes(d.shortName.toLowerCase()) ||
             q.includes((d.category ?? "").toLowerCase())
         ) ?? departments[0];
-      const targetDept = matchedDept?.id ?? "";
-      const deptName = matchedDept?.name ?? "กลุ่มงานของคุณ";
       return {
         id: `ai-${Date.now()}`,
         role: "assistant",
-        content: `ผมได้ร่างรายละเอียดงานและ Checklist อัตโนมัติสำหรับฝ่าย ${deptName} ให้เรียบร้อยครับ กรุณาตรวจสอบและกดยืนยันด้านล่างเพื่อบันทึกเข้าสู่ระบบจริง`,
+        content:
+          "นี่คือร่างงานและ Checklist เบื้องต้น (โหมดออฟไลน์ — ใส่ Gemini API Key เพื่อให้ Gemini คิดและปรับแต่งละเอียดตามบริบทได้ครับ):",
         proposedTask: {
-          title: q.includes("แบนเนอร์")
-            ? "ออกแบบแบนเนอร์ประชาสัมพันธ์กิจกรรม"
-            : "งานใหม่ที่ร่างจาก Workspace AI",
-          description: `สร้างจากคำสั่ง AI โดย ${currentUser.name}: "${query}"`,
-          departmentId: targetDept,
+          title: "งานใหม่ที่ร่างจาก Workspace AI",
+          description: `สร้างจากคำสั่ง: "${query}"`,
+          departmentId: matchedDept?.id ?? "",
           priority: "High",
-          dueDate: "2026-12-19",
+          dueDate: new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10),
           subtasks: [
-            "สรุปข้อความและขนาดสื่อที่ต้องใช้",
-            "ออกแบบ Draft เวอร์ชันแรกตาม Brand Guidelines",
-            "ตรวจสอบความถูกต้องและปรับแก้ไข",
-            "ส่งงานฉบับ Final เพื่ออนุมัติ",
+            "รวบรวมข้อมูลและขอบเขตงาน",
+            "ดำเนินการจัดทำฉบับร่างแรก",
+            "ตรวจสอบความถูกต้องและส่งงาน",
           ],
         },
       };
     }
 
-    // 2. My tasks today
     if (q.includes("วันนี้") || q.includes("งานของฉัน") || q.includes("ต้องทำ")) {
       const myActive = tasks.filter(
         (t) =>
-          (t.assigneeIds.includes(currentUser.id) || t.isMyDay) &&
+          (t.assigneeIds.includes(currentUser.id) ||
+            t.createdById === currentUser.id ||
+            t.isMyDay) &&
           t.status !== "Completed"
       );
       const lines = myActive.map(
         (t) =>
-          `• ${t.code} ${t.title} — สถานะ: ${t.status} (${calcTaskProgress(
+          `• ${t.code} ${t.title} — ${t.status} (${calcTaskProgress(
             t.subtasks
           )}%) · ส่ง ${formatThaiShortDate(t.dueDate)}`
       );
@@ -118,10 +180,10 @@ export default function AIAssistantPage() {
         role: "assistant",
         content:
           myActive.length > 0
-            ? `วันนี้คุณ ${currentUser.name} มีงานที่เกี่ยวข้อง ${myActive.length} รายการครับ:\n\n${lines.join(
+            ? `วันนี้คุณ ${currentUser.name} มีงานค้าง ${myActive.length} รายการ:\n\n${lines.join(
                 "\n"
               )}`
-            : `วันนี้คุณ ${currentUser.name} ไม่มีงานค้างครับ`,
+            : `วันนี้คุณ ${currentUser.name} ยังไม่มีงานค้างครับ`,
         sources: myActive.slice(0, 3).map((t) => ({
           label: `${t.code} · ${t.title}`,
           href: `/tasks?task=${t.id}`,
@@ -129,116 +191,169 @@ export default function AIAssistantPage() {
       };
     }
 
-    // 3. Design or specific department progress
-    const matchedDept = departments.find((d) =>
-      q.includes(d.name.toLowerCase())
-    );
-    if (matchedDept || q.includes("แผนก")) {
-      const dept = matchedDept ?? departments[1];
-      const deptTasks = tasks.filter((t) => t.departmentId === dept.id);
-      const lines = deptTasks.map(
-        (t) =>
-          `• ${t.code} ${t.title} — ${t.status} (${calcTaskProgress(
-            t.subtasks
-          )}%)`
-      );
-      return {
-        id: `ai-${Date.now()}`,
-        role: "assistant",
-        content: `สรุปสถานะงานของฝ่าย ${dept.name} (ทั้งหมด ${deptTasks.length} งาน):\n\n${lines.join(
-          "\n"
-        )}`,
-        sources: deptTasks.map((t) => ({
-          label: `${t.code}`,
-          href: `/tasks?task=${t.id}`,
-        })),
-      };
-    }
-
-    // 4. Review / Revision / Overdue
-    if (
-      q.includes("ตรวจ") ||
-      q.includes("แก้ไข") ||
-      q.includes("ล่าช้า") ||
-      q.includes("ใกล้ถึงกำหนด")
-    ) {
-      const attention = tasks.filter(
-        (t) =>
-          t.status === "Pending Review" ||
-          t.status === "Revision Required" ||
-          t.dueDate <= "2026-12-16"
-      );
-      return {
-        id: `ai-${Date.now()}`,
-        role: "assistant",
-        content: `พบงานที่รอตรวจ แก้ไข หรือใกล้กำหนดส่ง ${attention.length} รายการ:\n\n${attention
-          .map(
-            (t) =>
-              `• ${t.code} ${t.title} [${t.status}] · กำหนดส่ง ${formatThaiShortDate(
-                t.dueDate
-              )}`
-          )
-          .join("\n")}`,
-        sources: attention.map((t) => ({
-          label: `${t.code} (${t.status})`,
-          href: `/tasks?task=${t.id}`,
-        })),
-      };
-    }
-
-    // 5. Search files & chat history
-    const matchedFiles = files.filter(
-      (f) =>
-        f.name.toLowerCase().includes("townhall") ||
-        f.description.includes("กิจกรรม") ||
-        q.split(" ").some((w) => w.length > 2 && f.name.toLowerCase().includes(w))
-    );
-    const matchedMsgs = messages.filter(
-      (m) => m.content.includes("กิจกรรม") || m.content.includes("Townhall")
-    );
-
     return {
       id: `ai-${Date.now()}`,
       role: "assistant",
-      content: `จากการค้นหาในฐานข้อมูล Workspace พบเอกสารที่เกี่ยวข้อง ${matchedFiles.length} ไฟล์ และข้อความแชท ${matchedMsgs.length} รายการ:\n\nไฟล์:\n${matchedFiles
-        .slice(0, 3)
-        .map((f) => `• ${f.name} (${f.folder} · V${f.currentVersion})`)
-        .join("\n")}\n\nข้อความอ้างอิง:\n${matchedMsgs
-        .slice(0, 2)
-        .map((m) => {
-          const ch = channels.find((c) => c.id === m.channelId);
-          return `• #${ch?.name}: "${m.content.slice(0, 70)}..."`;
-        })
-        .join("\n")}`,
+      content: `พบข้อมูลในพื้นที่ของคุณ: ${departments.length} กลุ่มงาน, ${tasks.length} งาน, ${files.length} ไฟล์ และ ${messages.length} ข้อความแชท\n\nกดปุ่ม "ตั้งค่า Gemini Key" มุมขวาบนเพื่อเชื่อมต่อ Google Gemini จริงให้ช่วยสรุป วิเคราะห์ และตอบคำถามอิสระได้ทุกเรื่องครับ`,
       sources: [
-        { label: "เปิด Central File Library", href: "/files" },
-        { label: "เปิด Communication Hub", href: "/chat" },
+        { label: "เปิดบอร์ดงาน", href: "/tasks" },
+        { label: "เปิดกลุ่มงานและทีม", href: "/departments" },
       ],
     };
   };
 
-  const sendPrompt = (text: string) => {
-    if (!text.trim()) return;
+  const buildWorkspaceSnapshot = () => ({
+    currentUser: {
+      id: currentUser.id,
+      name: currentUser.name,
+      role: currentUser.role,
+      title: currentUser.title,
+    },
+    groups: departments.map((d) => ({
+      id: d.id,
+      name: d.name,
+      category: d.category,
+      customRoles: d.customRoles,
+      memberCount: members.filter(
+        (m) =>
+          m.departmentIds.includes(d.id) || m.primaryDepartmentId === d.id
+      ).length,
+    })),
+    members: members.map((m) => ({
+      id: m.id,
+      name: m.name,
+      role: m.role,
+      departmentRoles: m.departmentRoles,
+      isOnline: m.isOnline,
+    })),
+    tasks: tasks.slice(0, 40).map((t) => ({
+      id: t.id,
+      code: t.code,
+      title: t.title,
+      description: t.description,
+      departmentId: t.departmentId,
+      departmentName:
+        departments.find((d) => d.id === t.departmentId)?.name ?? "งานส่วนตัว",
+      status: t.status,
+      priority: t.priority,
+      dueDate: t.dueDate,
+      progressPercent: calcTaskProgress(t.subtasks),
+      assignees: t.assigneeIds
+        .map((id) => members.find((m) => m.id === id)?.name)
+        .filter(Boolean),
+      subtasks: t.subtasks.map((s) => ({ title: s.title, done: s.done })),
+    })),
+    files: files.slice(0, 25).map((f) => ({
+      id: f.id,
+      name: f.name,
+      version: f.currentVersion,
+      departmentId: f.departmentId,
+      description: f.description,
+      uploadedAt: f.uploadedAt,
+    })),
+    announcements: announcements.slice(0, 15).map((a) => ({
+      title: a.title,
+      content: a.content,
+      category: a.category,
+      createdAt: a.createdAt,
+    })),
+    recentMessages: messages.slice(-25).map((m) => ({
+      channel: channels.find((c) => c.id === m.channelId)?.name ?? "chat",
+      sender: members.find((u) => u.id === m.senderId)?.name ?? "สมาชิก",
+      content: m.content,
+      attachment: m.attachment?.name,
+      timestamp: m.timestamp,
+    })),
+  });
+
+  const sendPrompt = async (text: string) => {
+    const clean = text.trim();
+    if (!clean || sending) return;
+
     const userMsg: AIMessage = {
       id: `u-${Date.now()}`,
       role: "user",
-      content: text.trim(),
+      content: clean,
     };
-    const reply = buildAnswer(text.trim());
-    setChat((prev) => [...prev, userMsg, reply]);
+    const historySnapshot = chat.slice(-8).map((m) => ({
+      role: m.role,
+      content: m.content,
+    }));
+
+    setChat((prev) => [...prev, userMsg]);
     setInput("");
+    setSending(true);
+
+    try {
+      const res = await fetch("/api/ai/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          message: clean,
+          history: historySnapshot,
+          workspaceContext: buildWorkspaceSnapshot(),
+          apiKey: localApiKey || undefined,
+          model: selectedModel,
+        }),
+      });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        missingKey?: boolean;
+        model?: string;
+        error?: string;
+        data?: {
+          reply: string;
+          sources?: Array<{ label: string; href: string }>;
+          proposedTask?: ProposedTask | null;
+        };
+      };
+
+      if (json.ok && json.data) {
+        const aiMsg: AIMessage = {
+          id: `ai-${Date.now()}`,
+          role: "assistant",
+          content: json.data.reply,
+          modelLabel: json.model || selectedModel,
+          sources: json.data.sources ?? [],
+          proposedTask: json.data.proposedTask ?? undefined,
+        };
+        setChat((prev) => [...prev, aiMsg]);
+      } else if (json.missingKey) {
+        setShowKeyPanel(true);
+        const fallback = buildLocalFallback(clean);
+        setChat((prev) => [...prev, fallback]);
+      } else {
+        setChat((prev) => [
+          ...prev,
+          {
+            id: `ai-${Date.now()}`,
+            role: "assistant",
+            content: `ไม่สามารถเชื่อมต่อ Gemini ได้ในขณะนี้ (${
+              json.error ?? "Unknown error"
+            })\nกรุณาตรวจสอบ Gemini API Key แล้วลองอีกครั้งครับ`,
+          },
+        ]);
+      }
+    } catch {
+      const fallback = buildLocalFallback(clean);
+      setChat((prev) => [...prev, fallback]);
+    } finally {
+      setSending(false);
+    }
   };
 
   const confirmProposedTask = (msgId: string, prop: ProposedTask) => {
     createTask({
       title: prop.title,
       description: prop.description,
-      departmentId: prop.departmentId,
-      projectName: "AI Assisted Workspace",
+      departmentId: prop.departmentId || "",
+      projectName: "Gemini AI Assistant",
       assigneeIds: [currentUser.id],
-      priority: prop.priority,
-      dueDate: prop.dueDate,
-      subtasks: prop.subtasks,
+      priority: prop.priority || "Medium",
+      dueDate:
+        prop.dueDate ||
+        new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10),
+      subtasks: Array.isArray(prop.subtasks) ? prop.subtasks : [],
     });
     setChat((prev) =>
       prev.map((m) =>
@@ -250,29 +365,128 @@ export default function AIAssistantPage() {
   };
 
   return (
-    <div className="mx-auto flex h-[calc(100vh-7.5rem)] max-w-5xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-card">
+    <div className="mx-auto flex h-[calc(100vh-11rem)] max-w-5xl flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-card md:h-[calc(100vh-7.5rem)]">
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-slate-200 bg-gradient-to-r from-[#1E3A8A] to-[#2563EB] px-6 py-4 text-white">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-gradient-to-r from-[#1E3A8A] to-[#2563EB] px-5 py-4 text-white sm:px-6">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/15">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-white/15">
             <Sparkles className="h-5 w-5" />
           </div>
           <div>
-            <h1 className="text-base font-extrabold">Workspace AI Assistant</h1>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-base font-bold sm:text-lg">
+                Workspace AI · Google Gemini
+              </h1>
+              <span
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                  isGeminiReady
+                    ? "bg-emerald-400/20 text-emerald-100"
+                    : "bg-amber-400/25 text-amber-100"
+                }`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    isGeminiReady ? "bg-emerald-300" : "bg-amber-300"
+                  }`}
+                />
+                {isGeminiReady ? "พร้อมใช้งาน Gemini" : "รอใส่ API Key"}
+              </span>
+            </div>
             <p className="text-xs text-blue-100">
-              ผู้ช่วยอัจฉริยะที่อ่านข้อมูลจริงตามสิทธิ์ของผู้ใช้ พร้อมอ้างอิงแหล่งที่มาทุกคำตอบ
+              อ่านเฉพาะข้อมูลในบัญชีและกลุ่มของคุณ พร้อมช่วยสรุปงานและแตก Checklist อัตโนมัติ
             </p>
           </div>
         </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={selectedModel}
+            onChange={(e) => setSelectedModel(e.target.value)}
+            className="rounded-full border border-white/25 bg-white/15 px-3 py-1.5 text-xs font-semibold text-white outline-none [&>option]:text-slate-900"
+          >
+            {MODEL_OPTIONS.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.label}
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            onClick={() => setShowKeyPanel((v) => !v)}
+            className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-white/25"
+          >
+            <KeyRound className="h-3.5 w-3.5" />
+            <span>ตั้งค่า Gemini Key</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setChat((prev) => prev.slice(0, 1))}
+            title="เริ่มบทสนทนาใหม่"
+            className="rounded-full bg-white/15 p-1.5 text-white transition hover:bg-white/25"
+          >
+            <RotateCcw className="h-4 w-4" />
+          </button>
+        </div>
       </div>
 
+      {/* Gemini API Key Setup Drawer */}
+      {showKeyPanel && (
+        <form
+          onSubmit={saveLocalKey}
+          className="border-b border-blue-200 bg-blue-50/70 px-5 py-4 sm:px-6"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <p className="text-xs font-bold text-slate-900 sm:text-sm">
+                เชื่อมต่อ Google Gemini API Key
+              </p>
+              <p className="mt-0.5 text-xs text-slate-600">
+                นำคีย์จาก Google AI Studio (ขึ้นต้นด้วย AIza...) มาวางด้านล่าง เพื่อใช้งาน Gemini บนเบราว์เซอร์นี้ทันที หรือให้ผู้ดูแลตั้งค่าตัวแปร GEMINI_API_KEY บนเซิร์ฟเวอร์ / Vercel
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowKeyPanel(false)}
+              className="rounded-lg p-1 text-slate-400 hover:bg-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <input
+              type="password"
+              value={keyInput}
+              onChange={(e) => setKeyInput(e.target.value)}
+              placeholder="วาง Gemini API Key (เช่น AIzaSy...)"
+              className="min-w-[220px] flex-1 rounded-full border border-slate-200 bg-white px-4 py-2 font-mono text-xs text-slate-900 outline-none focus:border-[#1E3A8A]"
+            />
+            <button
+              type="submit"
+              className="rounded-full bg-[#1E3A8A] px-5 py-2 text-xs font-semibold text-white hover:bg-blue-800"
+            >
+              บันทึก Key
+            </button>
+          </div>
+        </form>
+      )}
+
+      {statusNotice && (
+        <div className="border-b border-emerald-200 bg-emerald-50 px-5 py-2 text-xs font-semibold text-emerald-800">
+          {statusNotice}
+        </div>
+      )}
+
       {/* Suggested Prompts */}
-      <div className="flex flex-wrap gap-2 border-b border-slate-100 bg-slate-50 px-5 py-3">
+      <div className="flex items-center gap-2 overflow-x-auto border-b border-slate-100 bg-slate-50 px-5 py-3">
         {SUGGESTED_PROMPTS.map((p) => (
           <button
             key={p}
-            onClick={() => sendPrompt(p)}
-            className="rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-medium text-slate-700 transition hover:border-blue-400 hover:text-blue-700"
+            type="button"
+            disabled={sending}
+            onClick={() => void sendPrompt(p)}
+            className="shrink-0 rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 transition hover:border-blue-400 hover:text-blue-700 disabled:opacity-50"
           >
             {p}
           </button>
@@ -280,55 +494,58 @@ export default function AIAssistantPage() {
       </div>
 
       {/* Messages */}
-      <div className="flex-1 space-y-4 overflow-y-auto p-6">
+      <div className="flex-1 space-y-4 overflow-y-auto p-5 sm:p-6">
         {chat.map((m) => (
           <div
             key={m.id}
             className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}
           >
             <div
-              className={`max-w-[82%] space-y-3 rounded-2xl px-4 py-3 text-xs leading-relaxed ${
+              className={`max-w-[85%] space-y-3 rounded-2xl px-4 py-3 text-sm leading-relaxed sm:max-w-[78%] ${
                 m.role === "user"
-                  ? "bg-[#1E3A8A] text-white"
-                  : "border border-slate-200 bg-slate-50 text-slate-800"
+                  ? "rounded-tr-sm bg-[#1E3A8A] text-white"
+                  : "rounded-tl-sm border border-slate-200 bg-slate-50 text-slate-800"
               }`}
             >
               <p className="whitespace-pre-line">{m.content}</p>
 
               {/* Proposed Task Confirmation Card */}
               {m.proposedTask && (
-                <div className="rounded-xl border border-blue-200 bg-white p-4 text-slate-800 shadow-xs">
+                <div className="rounded-2xl border border-blue-200 bg-white p-4 text-slate-800 shadow-xs">
                   <div className="flex items-center gap-1.5 text-xs font-bold text-blue-700">
                     <ListChecks className="h-4 w-4" />
-                    <span>ข้อเสนองานใหม่ (รอคุณยืนยันก่อนสร้างจริง)</span>
+                    <span>ข้อเสนองานใหม่จาก Gemini (รอคุณยืนยัน)</span>
                   </div>
-                  <p className="mt-2 text-sm font-extrabold text-slate-900">
+                  <p className="mt-2 text-sm font-bold text-slate-900">
                     {m.proposedTask.title}
                   </p>
-                  <p className="mt-0.5 text-[11px] text-slate-500">
-                    แผนก:{" "}
-                    {
-                      departments.find(
-                        (d) => d.id === m.proposedTask?.departmentId
-                      )?.name
-                    }{" "}
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    กลุ่ม:{" "}
+                    {departments.find(
+                      (d) => d.id === m.proposedTask?.departmentId
+                    )?.name ?? "งานส่วนตัว"}{" "}
                     · กำหนดส่ง {formatThaiShortDate(m.proposedTask.dueDate)}
                   </p>
-                  <ul className="mt-2 space-y-1 text-[11px] text-slate-600">
-                    {m.proposedTask.subtasks.map((s, idx) => (
-                      <li key={idx}>• {s}</li>
-                    ))}
-                  </ul>
+                  {m.proposedTask.subtasks?.length > 0 && (
+                    <ul className="mt-2 space-y-1 text-xs text-slate-600">
+                      {m.proposedTask.subtasks.map((s, idx) => (
+                        <li key={idx}>• {s}</li>
+                      ))}
+                    </ul>
+                  )}
 
                   {m.proposedTask.confirmed ? (
                     <div className="mt-3 flex items-center gap-1.5 text-xs font-bold text-emerald-700">
                       <CheckCircle2 className="h-4 w-4" />
-                      <span>สร้างงานเข้าสู่ Task Board เรียบร้อยแล้ว!</span>
+                      <span>สร้างงานเข้าสู่ระบบเรียบร้อยแล้ว!</span>
                     </div>
                   ) : (
                     <button
-                      onClick={() => confirmProposedTask(m.id, m.proposedTask!)}
-                      className="mt-3 rounded-xl bg-[#1E3A8A] px-4 py-2 text-xs font-bold text-white hover:bg-blue-800"
+                      type="button"
+                      onClick={() =>
+                        confirmProposedTask(m.id, m.proposedTask!)
+                      }
+                      className="mt-3 rounded-full bg-[#1E3A8A] px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800"
                     >
                       ยืนยันสร้างงานนี้ในระบบ
                     </button>
@@ -343,7 +560,7 @@ export default function AIAssistantPage() {
                     <Link
                       key={idx}
                       href={src.href}
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-blue-700 hover:bg-blue-50"
+                      className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-50"
                     >
                       <FileText className="h-3 w-3" />
                       <span>{src.label}</span>
@@ -351,31 +568,48 @@ export default function AIAssistantPage() {
                   ))}
                 </div>
               )}
+
+              {m.modelLabel && (
+                <p className="text-[10px] text-slate-400">
+                  ตอบโดย {m.modelLabel}
+                </p>
+              )}
             </div>
           </div>
         ))}
+
+        {sending && (
+          <div className="flex justify-start">
+            <div className="flex items-center gap-2 rounded-2xl rounded-tl-sm border border-slate-200 bg-slate-50 px-4 py-3 text-xs font-semibold text-slate-600">
+              <Loader2 className="h-4 w-4 animate-spin text-[#1E3A8A]" />
+              <span>Gemini กำลังวิเคราะห์ข้อมูลใน WORKSPACE...</span>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Input */}
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          sendPrompt(input);
+          void sendPrompt(input);
         }}
-        className="flex items-center gap-2 border-t border-slate-200 bg-slate-50 p-4"
+        className="flex items-center gap-2 border-t border-slate-200 bg-slate-50 p-3.5 sm:p-4"
       >
         <input
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="ถาม Workspace AI เช่น สรุปงานวันนี้, ถามข้อมูลจากไฟล์เก่า, หรือสั่งสร้าง Checklist..."
-          className="flex-1 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs outline-none focus:border-blue-600"
+          disabled={sending}
+          placeholder="ถาม Gemini ได้เลย เช่น สรุปงานค้าง, ช่วยคิดแผนทำสไลด์, หรือสั่งสร้าง Checklist..."
+          className="flex-1 rounded-full border border-slate-200 bg-white px-4 py-2.5 text-sm outline-none focus:border-[#1E3A8A] disabled:opacity-60"
         />
         <button
           type="submit"
-          className="flex items-center gap-1.5 rounded-xl bg-[#1E3A8A] px-5 py-2.5 text-xs font-bold text-white hover:bg-blue-800"
+          disabled={sending}
+          className="inline-flex items-center gap-1.5 rounded-full bg-[#1E3A8A] px-5 py-2.5 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-60 sm:text-sm"
         >
           <Send className="h-3.5 w-3.5" />
-          <span>ถาม AI</span>
+          <span>{sending ? "กำลังคิด..." : "ส่ง"}</span>
         </button>
       </form>
     </div>
