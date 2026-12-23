@@ -365,7 +365,7 @@ export default function AIAssistantPage() {
   };
 
   return (
-    <div className="mx-auto flex h-[calc(100vh-11rem)] max-w-5xl flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-card md:h-[calc(100vh-7.5rem)]">
+    <div className="mx-auto flex h-[calc(100dvh-10.2rem)] max-w-5xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-card sm:rounded-3xl md:h-[calc(100dvh-7.5rem)]">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-gradient-to-r from-[#1E3A8A] to-[#2563EB] px-5 py-4 text-white sm:px-6">
         <div className="flex items-center gap-3">

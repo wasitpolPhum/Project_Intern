@@ -255,7 +255,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             className="fixed inset-0 bg-slate-900/40"
             onClick={() => setMobileOpen(false)}
           />
-          <aside className="relative z-10 w-72 bg-white shadow-2xl">
+          <aside className="relative z-10 h-full w-72 max-w-[82vw] bg-white shadow-2xl">
             {SidebarContent}
           </aside>
         </div>
@@ -288,13 +288,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </button>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <Link
               href="/ai"
-              className="hidden items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-sm font-semibold text-blue-700 transition hover:bg-blue-100 md:flex"
+              aria-label="ถาม AI"
+              className="flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 p-2 text-sm font-semibold text-blue-700 transition hover:bg-blue-100 md:px-3.5 md:py-2"
             >
               <Sparkles className="h-4 w-4" />
-              <span>ถาม AI</span>
+              <span className="hidden md:inline">ถาม AI</span>
             </Link>
 
             <button
@@ -320,7 +321,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </button>
 
               {notiOpen && (
-                <div className="absolute right-0 mt-2 w-80 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl sm:w-96">
+                <div className="fixed inset-x-3 top-16 z-40 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-96">
                   <div className="mb-3 flex items-center justify-between">
                     <span className="text-sm font-bold text-slate-900">
                       การแจ้งเตือน ({unreadNotiCount} ใหม่)
@@ -371,16 +372,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </header>
 
         {/* Page Content */}
-        <main className="flex-1 p-4 pb-24 sm:p-6 md:pb-7">{children}</main>
+        <main className="flex-1 p-3 pb-24 sm:p-6 md:pb-8">{children}</main>
 
         {/* Mobile Bottom Navigation Bar */}
-        <nav className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-slate-200 bg-white/95 px-1 py-1.5 backdrop-blur-md md:hidden">
+        <nav className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-slate-200 bg-white/95 px-1 pb-[max(0.45rem,env(safe-area-inset-bottom))] pt-1.5 backdrop-blur-md md:hidden">
           {[
             { href: "/", label: "หน้าแรก", icon: LayoutDashboard },
             { href: "/my-tasks", label: "งานฉัน", icon: CheckSquare },
             { href: "/tasks", label: "บอร์ดงาน", icon: KanbanSquare },
             { href: "/departments", label: "กลุ่มงาน", icon: Building2 },
-            { href: "/chat", label: "แชท", icon: MessageSquare },
+            {
+              href: "/chat",
+              label: "แชท",
+              icon: MessageSquare,
+              badge: unreadChatCount > 0 ? unreadChatCount : undefined,
+            },
           ].map((item) => {
             const Icon = item.icon;
             const active =
@@ -391,15 +397,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Link
                 key={item.href}
                 href={item.href}
-                className={`flex flex-col items-center gap-0.5 rounded-xl px-2.5 py-1 text-[11px] font-semibold transition ${
+                className={`relative flex min-w-[3.4rem] flex-col items-center gap-0.5 rounded-xl px-2 py-1 text-[11px] font-semibold transition ${
                   active ? "text-[#1E3A8A]" : "text-slate-500"
                 }`}
               >
-                <Icon
-                  className={`h-5 w-5 ${
-                    active ? "text-[#1E3A8A]" : "text-slate-400"
-                  }`}
-                />
+                <span className="relative">
+                  <Icon
+                    className={`h-5 w-5 ${
+                      active ? "text-[#1E3A8A]" : "text-slate-400"
+                    }`}
+                  />
+                  {item.badge !== undefined && (
+                    <span className="absolute -right-2 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-bold text-white">
+                      {item.badge}
+                    </span>
+                  )}
+                </span>
                 <span>{item.label}</span>
               </Link>
             );

@@ -1834,7 +1834,7 @@ export default function WorkGroupsPage() {
 
       {/* TAB 2: EMBEDDED LIVE GROUP CHAT */}
       {activeTab === "chat" && (
-        <div className="flex h-[540px] flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-card">
+        <div className="flex h-[calc(100dvh-16rem)] min-h-[400px] max-h-[640px] flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-card">
           <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5">
             <div>
               <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
