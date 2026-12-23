@@ -310,8 +310,8 @@ function ChatPageInner() {
                   </span>
 
                   <div
-                    className={`max-w-[75%] space-y-1 ${
-                      isMe ? "items-end text-right" : ""
+                    className={`flex max-w-[75%] flex-col space-y-1 ${
+                      isMe ? "items-end text-right" : "items-start text-left"
                     }`}
                   >
                     <div

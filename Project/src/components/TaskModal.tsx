@@ -588,24 +588,42 @@ export function TaskModal({ taskId, onClose }: TaskModalProps) {
                 ) : (
                   task.comments.map((c) => {
                     const author = members.find((m) => m.id === c.authorId);
+                    const isMe = c.authorId === currentUser.id;
                     return (
-                      <div key={c.id} className="flex gap-3 rounded-xl border border-slate-100 bg-slate-50/70 p-3">
+                      <div
+                        key={c.id}
+                        className={`flex items-start gap-2.5 ${
+                          isMe ? "flex-row-reverse" : "flex-row"
+                        }`}
+                      >
                         <span
                           className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
                           style={{ backgroundColor: author?.avatarColor ?? "#1E3A8A" }}
                         >
                           {author?.initials ?? "??"}
                         </span>
-                        <div className="flex-1">
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-bold text-slate-900">
-                              {author?.name}
+                        <div
+                          className={`flex max-w-[78%] flex-col ${
+                            isMe ? "items-end" : "items-start"
+                          }`}
+                        >
+                          <div
+                            className={`mb-1 flex items-center gap-2 text-[11px] ${
+                              isMe ? "flex-row-reverse" : "flex-row"
+                            }`}
+                          >
+                            <span className="font-bold text-slate-900">
+                              {isMe ? "คุณ" : author?.name}
                             </span>
-                            <span className="text-[11px] text-slate-400">
-                              {c.createdAt}
-                            </span>
+                            <span className="text-slate-400">{c.createdAt}</span>
                           </div>
-                          <p className="mt-1 text-xs leading-relaxed text-slate-700">
+                          <p
+                            className={`rounded-2xl px-3.5 py-2 text-xs leading-relaxed ${
+                              isMe
+                                ? "rounded-tr-sm bg-[#1E3A8A] text-white"
+                                : "rounded-tl-sm border border-slate-100 bg-slate-50/90 text-slate-700"
+                            }`}
+                          >
                             {c.content}
                           </p>
                         </div>

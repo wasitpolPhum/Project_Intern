@@ -1874,64 +1874,91 @@ export default function WorkGroupsPage() {
                 return (
                   <div
                     key={msg.id}
-                    className={`flex gap-3 rounded-2xl p-3 ${
-                      isMe ? "bg-blue-50/70" : "bg-slate-50"
+                    className={`flex items-start gap-2.5 ${
+                      isMe ? "flex-row-reverse" : "flex-row"
                     }`}
                   >
                     <span
-                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white shadow-xs"
                       style={{ backgroundColor: sender?.avatarColor ?? "#1E3A8A" }}
                     >
                       {sender?.initials ?? "US"}
                     </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="text-xs font-bold text-slate-900">
-                          {sender?.name ?? "สมาชิก"}{" "}
-                          <span className="ml-1 font-normal text-slate-400">
-                            {msg.timestamp}
-                          </span>
-                        </p>
+                    <div
+                      className={`flex max-w-[78%] flex-col ${
+                        isMe ? "items-end" : "items-start"
+                      }`}
+                    >
+                      <div
+                        className={`mb-1 flex items-center gap-1.5 text-[11px] ${
+                          isMe ? "flex-row-reverse" : "flex-row"
+                        }`}
+                      >
+                        <span className="font-bold text-slate-900">
+                          {isMe ? "คุณ" : sender?.name ?? "สมาชิก"}
+                        </span>
+                        <span className="text-slate-400">{msg.timestamp}</span>
                         <button
                           type="button"
                           onClick={() => togglePinMessage(msg.id)}
                           title="ปักหมุดข้อความ"
-                          className={`rounded p-1 ${
+                          className={`rounded p-0.5 ${
                             msg.isPinned
-                              ? "text-amber-600"
+                              ? "text-amber-500"
                               : "text-slate-300 hover:text-slate-600"
                           }`}
                         >
-                          <Pin className="h-3.5 w-3.5" />
+                          <Pin className="h-3 w-3" />
                         </button>
                       </div>
-                      {msg.content && (
-                        <p className="mt-1 text-sm text-slate-700">{msg.content}</p>
-                      )}
-                      {msg.attachment && (
-                        <div className="mt-2 inline-flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-blue-700">
-                          <Paperclip className="h-3.5 w-3.5 shrink-0" />
-                          <span>{msg.attachment.name}</span>
-                          <span className="text-[11px] font-normal text-slate-400">
-                            ({msg.attachment.size})
-                          </span>
-                          {msg.attachment.storagePath && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void downloadFromStorage(
-                                  msg.attachment!.storagePath!,
-                                  msg.attachment!.name
-                                )
-                              }
-                              className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-[#1E3A8A] hover:bg-[#1E3A8A] hover:text-white"
+
+                      <div
+                        className={`rounded-2xl px-4 py-2.5 text-left text-sm leading-relaxed shadow-xs ${
+                          isMe
+                            ? "rounded-tr-sm bg-[#1E3A8A] text-white"
+                            : "rounded-tl-sm border border-slate-200/80 bg-slate-50 text-slate-800"
+                        }`}
+                      >
+                        {msg.content && <p>{msg.content}</p>}
+                        {msg.attachment && (
+                          <div
+                            className={`mt-2 flex flex-wrap items-center gap-2 rounded-xl px-3 py-1.5 text-xs font-semibold ${
+                              isMe
+                                ? "bg-white/15 text-white"
+                                : "border border-slate-200 bg-white text-blue-700"
+                            }`}
+                          >
+                            <Paperclip className="h-3.5 w-3.5 shrink-0" />
+                            <span className="break-all">{msg.attachment.name}</span>
+                            <span
+                              className={`text-[11px] font-normal ${
+                                isMe ? "text-blue-100" : "text-slate-400"
+                              }`}
                             >
-                              <Download className="h-3 w-3" />
-                              <span>ดาวน์โหลด</span>
-                            </button>
-                          )}
-                        </div>
-                      )}
+                              ({msg.attachment.size})
+                            </span>
+                            {msg.attachment.storagePath && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void downloadFromStorage(
+                                    msg.attachment!.storagePath!,
+                                    msg.attachment!.name
+                                  )
+                                }
+                                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition ${
+                                  isMe
+                                    ? "bg-white text-[#1E3A8A] hover:bg-blue-50"
+                                    : "bg-blue-50 text-[#1E3A8A] hover:bg-[#1E3A8A] hover:text-white"
+                                }`}
+                              >
+                                <Download className="h-3 w-3" />
+                                <span>ดาวน์โหลด</span>
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
                     </div>
                   </div>
                 );
