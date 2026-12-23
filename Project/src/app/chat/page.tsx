@@ -1,11 +1,12 @@
 "use client";
 
-import React, { Suspense, useEffect, useMemo, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   ArrowLeft,
   Bookmark,
   CheckCircle2,
+  Download,
   FileText,
   Hash,
   ListTodo,
@@ -16,8 +17,13 @@ import {
   Search,
   Send,
   Users,
+  X,
 } from "lucide-react";
 import { useWorkspace } from "@/context/WorkspaceContext";
+import {
+  downloadFromStorage,
+  uploadBinaryToStorage,
+} from "@/lib/supabaseService";
 import { CreateTaskModal } from "@/components/CreateTaskModal";
 import { TaskModal } from "@/components/TaskModal";
 import { ChatMessage } from "@/types/workspace";
@@ -43,8 +49,9 @@ function ChatPageInner() {
   const [msgSearch, setMsgSearch] = useState("");
   const [draft, setDraft] = useState("");
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
-  const [attachName, setAttachName] = useState("");
-  const [showAttachInput, setShowAttachInput] = useState(false);
+  const [attachFile, setAttachFile] = useState<File | null>(null);
+  const [sending, setSending] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [taskFromMsg, setTaskFromMsg] = useState<ChatMessage | null>(null);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
@@ -105,21 +112,46 @@ function ChatPageInner() {
     c.name.toLowerCase().includes(channelSearch.trim().toLowerCase())
   );
 
-  const handleSend = (e: React.FormEvent) => {
+  const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!draft.trim() && !attachName.trim()) return;
-    sendMessage(
-      activeChannel.id,
-      draft,
-      attachName.trim()
-        ? { name: attachName.trim(), size: "1.2 MB", type: "pdf" }
-        : undefined,
-      replyTo?.id
-    );
+    if (!activeChannel) return;
+    if (!draft.trim() && !attachFile) return;
+
+    setSending(true);
+    let attachment: ChatMessage["attachment"];
+    if (attachFile) {
+      const uploaded = await uploadBinaryToStorage(
+        attachFile,
+        `chat/${activeChannel.departmentId || activeChannel.id}`
+      );
+      const lower = attachFile.name.toLowerCase();
+      attachment = {
+        name: attachFile.name,
+        size:
+          uploaded?.sizeLabel ??
+          `${Math.max(1, Math.round(attachFile.size / 1024))} KB`,
+        type:
+          lower.endsWith(".xlsx") || lower.endsWith(".xls")
+            ? "xls"
+            : lower.endsWith(".docx") || lower.endsWith(".doc")
+            ? "doc"
+            : lower.endsWith(".pptx") || lower.endsWith(".ppt")
+            ? "ppt"
+            : lower.endsWith(".png") ||
+              lower.endsWith(".jpg") ||
+              lower.endsWith(".jpeg")
+            ? "img"
+            : "pdf",
+        storagePath: uploaded?.storagePath,
+      };
+    }
+
+    sendMessage(activeChannel.id, draft, attachment, replyTo?.id);
     setDraft("");
-    setAttachName("");
-    setShowAttachInput(false);
+    setAttachFile(null);
+    if (fileInputRef.current) fileInputRef.current.value = "";
     setReplyTo(null);
+    setSending(false);
   };
 
   return (
@@ -334,6 +366,24 @@ function ChatPageInner() {
                               {msg.attachment.size}
                             </p>
                           </div>
+                          {msg.attachment.storagePath && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void downloadFromStorage(
+                                  msg.attachment!.storagePath!,
+                                  msg.attachment!.name
+                                )
+                              }
+                              className={`rounded-lg px-2 py-1 text-[11px] font-semibold ${
+                                isMe
+                                  ? "bg-white/25 text-white hover:bg-white/35"
+                                  : "bg-blue-50 text-[#1E3A8A] hover:bg-blue-100"
+                              }`}
+                            >
+                              <Download className="inline h-3 w-3" /> เปิด
+                            </button>
+                          )}
                         </div>
                       )}
                     </div>
@@ -412,22 +462,36 @@ function ChatPageInner() {
             </div>
           )}
 
-          {showAttachInput && (
-            <div className="mb-2 flex items-center gap-2">
-              <input
-                value={attachName}
-                onChange={(e) => setAttachName(e.target.value)}
-                placeholder="ชื่อไฟล์ที่ต้องการแนบ เช่น Poster_Brief_V1.pdf"
-                className="flex-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs outline-none"
-              />
+          <input
+            ref={fileInputRef}
+            type="file"
+            onChange={(e) => setAttachFile(e.target.files?.[0] ?? null)}
+            className="hidden"
+          />
+          {attachFile && (
+            <div className="mb-2 flex items-center justify-between rounded-lg bg-blue-50 px-3 py-1.5 text-xs text-[#1E3A8A]">
+              <span className="truncate font-semibold">
+                ไฟล์ที่แนบ: {attachFile.name} (
+                {Math.max(1, Math.round(attachFile.size / 1024))} KB)
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setAttachFile(null);
+                  if (fileInputRef.current) fileInputRef.current.value = "";
+                }}
+                className="text-slate-400 hover:text-rose-600"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
             </div>
           )}
 
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setShowAttachInput((v) => !v)}
-              title="แนบไฟล์"
+              onClick={() => fileInputRef.current?.click()}
+              title="เลือกไฟล์จากเครื่อง"
               className="rounded-xl border border-slate-200 bg-white p-2.5 text-slate-500 hover:bg-slate-100"
             >
               <Paperclip className="h-4 w-4" />
@@ -435,15 +499,16 @@ function ChatPageInner() {
             <input
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
-              placeholder={`พิมพ์ข้อความใน #${activeChannel.name}... (สามารถกด Create Task จากข้อความได้)`}
+              placeholder={`พิมพ์ข้อความใน #${activeChannel.name}...`}
               className="flex-1 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs outline-none focus:border-blue-600"
             />
             <button
               type="submit"
-              className="flex items-center gap-1.5 rounded-xl bg-[#1E3A8A] px-4 py-2.5 text-xs font-bold text-white hover:bg-blue-800"
+              disabled={sending}
+              className="flex items-center gap-1.5 rounded-xl bg-[#1E3A8A] px-4 py-2.5 text-xs font-bold text-white hover:bg-blue-800 disabled:opacity-60"
             >
               <Send className="h-3.5 w-3.5" />
-              <span>ส่ง</span>
+              <span>{sending ? "กำลังส่ง..." : "ส่ง"}</span>
             </button>
           </div>
         </form>

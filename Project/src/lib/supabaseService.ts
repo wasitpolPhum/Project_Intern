@@ -381,6 +381,7 @@ export async function fetchWorkspaceFromSupabase(): Promise<SupabaseHydrationPay
       uploadedAt: f.uploaded_at_label,
       currentVersion: f.current_version,
       description: f.description ?? "",
+      storagePath: f.storage_path ?? undefined,
       versions: fVersions
         .filter((v) => v.file_id === f.id)
         .map((v) => ({
@@ -527,4 +528,85 @@ export async function syncDelete(table: string, match: Record<string, unknown>) 
   if (error) {
     console.error(`[Supabase delete ${table}]`, error.message);
   }
+}
+
+export function formatFileSize(bytes: number): string {
+  if (bytes < 1024 * 1024) {
+    return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  }
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export function inferWorkspaceFileType(
+  fileName: string
+): WorkspaceFile["fileType"] {
+  const lower = fileName.toLowerCase();
+  if (lower.endsWith(".xlsx") || lower.endsWith(".xls") || lower.endsWith(".csv"))
+    return "xlsx";
+  if (lower.endsWith(".docx") || lower.endsWith(".doc")) return "docx";
+  if (lower.endsWith(".pptx") || lower.endsWith(".ppt")) return "pptx";
+  if (lower.endsWith(".fig")) return "fig";
+  if (
+    lower.endsWith(".png") ||
+    lower.endsWith(".jpg") ||
+    lower.endsWith(".jpeg") ||
+    lower.endsWith(".webp") ||
+    lower.endsWith(".gif")
+  )
+    return "png";
+  return "pdf";
+}
+
+export async function uploadBinaryToStorage(
+  file: File,
+  folderPrefix = "groups"
+): Promise<{
+  storagePath: string;
+  sizeLabel: string;
+  fileType: WorkspaceFile["fileType"];
+} | null> {
+  if (!supabase) return null;
+  const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_") || "file";
+  const storagePath = `${folderPrefix}/${Date.now()}_${safeName}`;
+  const { error } = await supabase.storage
+    .from("workspace-files")
+    .upload(storagePath, file, { upsert: true });
+  if (error) {
+    console.error("[Supabase storage upload]", error.message);
+    return null;
+  }
+  return {
+    storagePath,
+    sizeLabel: formatFileSize(file.size),
+    fileType: inferWorkspaceFileType(file.name),
+  };
+}
+
+export async function downloadFromStorage(
+  storagePath: string,
+  fileName: string
+): Promise<boolean> {
+  if (!supabase || !storagePath) return false;
+  const { data, error } = await supabase.storage
+    .from("workspace-files")
+    .download(storagePath);
+  if (!error && data) {
+    const url = URL.createObjectURL(data);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = fileName || "download";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    return true;
+  }
+  const { data: signed } = await supabase.storage
+    .from("workspace-files")
+    .createSignedUrl(storagePath, 120);
+  if (signed?.signedUrl) {
+    window.open(signed.signedUrl, "_blank", "noopener,noreferrer");
+    return true;
+  }
+  return false;
 }

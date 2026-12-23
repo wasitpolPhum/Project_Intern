@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -9,6 +9,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  Download,
   Edit3,
   FileText,
   FolderOpen,
@@ -32,10 +33,14 @@ import {
   X,
 } from "lucide-react";
 import { useWorkspace } from "@/context/WorkspaceContext";
+import {
+  downloadFromStorage,
+  uploadBinaryToStorage,
+} from "@/lib/supabaseService";
 import { calcTaskProgress, formatThaiShortDate, getStatusStyle } from "@/lib/utils";
 import { TaskModal } from "@/components/TaskModal";
 import { CreateTaskModal } from "@/components/CreateTaskModal";
-import { TaskStatus, WorkspaceFile } from "@/types/workspace";
+import { ChatAttachment, TaskStatus, WorkspaceFile } from "@/types/workspace";
 
 const CATEGORY_PRESETS = [
   "กลุ่มงานวิชา",
@@ -208,6 +213,7 @@ export default function WorkGroupsPage() {
     updateTaskAssignees,
     uploadFile,
     uploadFileVersion,
+    ensureDepartmentChannel,
     sendMessage,
     togglePinMessage,
   } = useWorkspace();
@@ -252,15 +258,19 @@ export default function WorkGroupsPage() {
   const [copiedCode, setCopiedCode] = useState(false);
 
   // Quick Upload File state
+  const [selectedRealFile, setSelectedRealFile] = useState<File | null>(null);
   const [fileNameInput, setFileNameInput] = useState("");
   const [fileTypeInput, setFileTypeInput] =
     useState<WorkspaceFile["fileType"]>("pdf");
   const [fileDescInput, setFileDescInput] = useState("");
+  const [uploadingFile, setUploadingFile] = useState(false);
 
   // Inline Group Chat state
   const [chatDraft, setChatDraft] = useState("");
-  const [chatAttach, setChatAttach] = useState("");
-  const [showChatAttach, setShowChatAttach] = useState(false);
+  const [chatFile, setChatFile] = useState<File | null>(null);
+  const [sendingChat, setSendingChat] = useState(false);
+  const chatFileInputRef = useRef<HTMLInputElement | null>(null);
+  const modalFileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     try {
@@ -282,6 +292,17 @@ export default function WorkGroupsPage() {
 
   const activeDept =
     departments.find((d) => d.id === activeDeptId) ?? departments[0] ?? null;
+
+  useEffect(() => {
+    if (!activeDept) return;
+    const hasChannel = channels.some(
+      (c) => c.kind === "department" && c.departmentId === activeDept.id
+    );
+    if (!hasChannel) {
+      void ensureDepartmentChannel(activeDept.id);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeDept?.id, channels.length]);
 
   const toggleFavorite = (deptId: string) => {
     setFavoriteIds((prev) => {
@@ -404,18 +425,42 @@ export default function WorkGroupsPage() {
     }
   };
 
-  const handleUploadGroupFile = (e: React.FormEvent) => {
+  const handleUploadGroupFile = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeDept || !fileNameInput.trim()) return;
+    if (!activeDept) return;
+    const resolvedName = fileNameInput.trim() || selectedRealFile?.name || "";
+    if (!resolvedName) return;
+
+    setUploadingFile(true);
+    let storagePath: string | undefined;
+    let sizeLabel: string | undefined;
+    let resolvedType = fileTypeInput;
+
+    if (selectedRealFile) {
+      const uploaded = await uploadBinaryToStorage(
+        selectedRealFile,
+        `groups/${activeDept.id}`
+      );
+      if (uploaded) {
+        storagePath = uploaded.storagePath;
+        sizeLabel = uploaded.sizeLabel;
+        resolvedType = uploaded.fileType;
+      }
+    }
+
     uploadFile(
-      fileNameInput.trim(),
+      resolvedName,
       "06. Projects",
-      fileTypeInput,
+      resolvedType,
       activeDept.id,
-      fileDescInput.trim() || `ไฟล์ในกลุ่ม ${activeDept.name}`
+      fileDescInput.trim() || `ไฟล์ในกลุ่ม ${activeDept.name}`,
+      undefined,
+      { storagePath, sizeLabel }
     );
+    setSelectedRealFile(null);
     setFileNameInput("");
     setFileDescInput("");
+    setUploadingFile(false);
     setUploadOpen(false);
   };
 
@@ -473,20 +518,55 @@ export default function WorkGroupsPage() {
     });
   }, [deptChannel, messages, q]);
 
-  const handleSendGroupChat = (e: React.FormEvent) => {
+  const handleSendGroupChat = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!deptChannel) return;
-    if (!chatDraft.trim() && !chatAttach.trim()) return;
-    sendMessage(
-      deptChannel.id,
-      chatDraft,
-      chatAttach.trim()
-        ? { name: chatAttach.trim(), size: "1.2 MB", type: "pdf" }
-        : undefined
-    );
+    if (!activeDept) return;
+    if (!chatDraft.trim() && !chatFile) return;
+
+    setSendingChat(true);
+    const channel =
+      deptChannel ?? (await ensureDepartmentChannel(activeDept.id));
+    if (!channel) {
+      setSendingChat(false);
+      return;
+    }
+
+    let attachment: ChatAttachment | undefined;
+    if (chatFile) {
+      const uploaded = await uploadBinaryToStorage(
+        chatFile,
+        `chat/${activeDept.id}`
+      );
+      const lower = chatFile.name.toLowerCase();
+      const attType: ChatAttachment["type"] = lower.endsWith(".xlsx") ||
+        lower.endsWith(".xls")
+        ? "xls"
+        : lower.endsWith(".docx") || lower.endsWith(".doc")
+        ? "doc"
+        : lower.endsWith(".pptx") || lower.endsWith(".ppt")
+        ? "ppt"
+        : lower.endsWith(".png") ||
+          lower.endsWith(".jpg") ||
+          lower.endsWith(".jpeg") ||
+          lower.endsWith(".webp")
+        ? "img"
+        : "pdf";
+
+      attachment = {
+        name: chatFile.name,
+        size:
+          uploaded?.sizeLabel ??
+          `${Math.max(1, Math.round(chatFile.size / 1024))} KB`,
+        type: attType,
+        storagePath: uploaded?.storagePath,
+      };
+    }
+
+    sendMessage(channel.id, chatDraft, attachment);
     setChatDraft("");
-    setChatAttach("");
-    setShowChatAttach(false);
+    setChatFile(null);
+    if (chatFileInputRef.current) chatFileInputRef.current.value = "";
+    setSendingChat(false);
   };
 
   // Shared Create/Edit & Join Modals
@@ -722,12 +802,44 @@ export default function WorkGroupsPage() {
             </div>
 
             <div>
+              <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                เลือกไฟล์จากเครื่อง (PDF, รูปภาพ, Word, Excel, ZIP ฯลฯ)
+              </label>
+              <input
+                ref={modalFileInputRef}
+                type="file"
+                onChange={(e) => {
+                  const picked = e.target.files?.[0] ?? null;
+                  setSelectedRealFile(picked);
+                  if (picked && !fileNameInput.trim()) {
+                    setFileNameInput(picked.name);
+                  }
+                }}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => modalFileInputRef.current?.click()}
+                className="flex w-full flex-col items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50/70 px-4 py-5 text-center transition hover:border-blue-400 hover:bg-blue-50/40"
+              >
+                <Upload className="h-5 w-5 text-blue-600" />
+                <span className="text-xs font-bold text-slate-800">
+                  {selectedRealFile
+                    ? `เลือกแล้ว: ${selectedRealFile.name}`
+                    : "คลิกเพื่อเลือกไฟล์จากเครื่องหรือ iPad / มือถือ"}
+                </span>
+                <span className="text-[11px] text-slate-400">
+                  อัปโหลดขึ้น Supabase Storage ให้ทุกคนในกลุ่มดาวน์โหลดได้
+                </span>
+              </button>
+            </div>
+
+            <div>
               <label className="mb-1 block text-xs font-bold text-slate-700">
                 ชื่อไฟล์ *
               </label>
               <input
                 required
-                autoFocus
                 value={fileNameInput}
                 onChange={(e) => setFileNameInput(e.target.value)}
                 placeholder="เช่น Project_Presentation_V1.pdf"
@@ -769,16 +881,20 @@ export default function WorkGroupsPage() {
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
-                onClick={() => setUploadOpen(false)}
+                onClick={() => {
+                  setUploadOpen(false);
+                  setSelectedRealFile(null);
+                }}
                 className="rounded-full border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600"
               >
                 ยกเลิก
               </button>
               <button
                 type="submit"
-                className="rounded-full bg-[#1E3A8A] px-5 py-2 text-xs font-semibold text-white hover:bg-blue-800"
+                disabled={uploadingFile}
+                className="rounded-full bg-[#1E3A8A] px-5 py-2 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-60"
               >
-                อัปโหลดไฟล์
+                {uploadingFile ? "กำลังอัปโหลด..." : "อัปโหลดไฟล์"}
               </button>
             </div>
           </form>
@@ -1694,6 +1810,19 @@ export default function WorkGroupsPage() {
                       <span className="shrink-0 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-700">
                         V{f.currentVersion}
                       </span>
+                      {f.storagePath && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void downloadFromStorage(f.storagePath!, f.name);
+                          }}
+                          title="ดาวน์โหลดไฟล์"
+                          className="rounded-full border border-slate-200 p-1.5 text-slate-600 hover:bg-blue-50 hover:text-[#1E3A8A]"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                        </button>
+                      )}
                     </div>
                   );
                 })}
@@ -1780,9 +1909,27 @@ export default function WorkGroupsPage() {
                         <p className="mt-1 text-sm text-slate-700">{msg.content}</p>
                       )}
                       {msg.attachment && (
-                        <div className="mt-1.5 inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-blue-700">
-                          <Paperclip className="h-3.5 w-3.5" />
+                        <div className="mt-2 inline-flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-blue-700">
+                          <Paperclip className="h-3.5 w-3.5 shrink-0" />
                           <span>{msg.attachment.name}</span>
+                          <span className="text-[11px] font-normal text-slate-400">
+                            ({msg.attachment.size})
+                          </span>
+                          {msg.attachment.storagePath && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void downloadFromStorage(
+                                  msg.attachment!.storagePath!,
+                                  msg.attachment!.name
+                                )
+                              }
+                              className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-[#1E3A8A] hover:bg-[#1E3A8A] hover:text-white"
+                            >
+                              <Download className="h-3 w-3" />
+                              <span>ดาวน์โหลด</span>
+                            </button>
+                          )}
                         </div>
                       )}
                     </div>
@@ -1796,46 +1943,57 @@ export default function WorkGroupsPage() {
             onSubmit={handleSendGroupChat}
             className="border-t border-slate-100 bg-slate-50/50 p-3.5"
           >
-            {showChatAttach && (
-              <div className="mb-2 flex items-center gap-2">
-                <input
-                  value={chatAttach}
-                  onChange={(e) => setChatAttach(e.target.value)}
-                  placeholder="ชื่อไฟล์ที่ต้องการแนบ เช่น Brief_V1.pdf"
-                  className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs outline-none"
-                />
+            <input
+              ref={chatFileInputRef}
+              type="file"
+              onChange={(e) => setChatFile(e.target.files?.[0] ?? null)}
+              className="hidden"
+            />
+            {chatFile && (
+              <div className="mb-2 flex items-center justify-between rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs">
+                <span className="flex items-center gap-2 font-semibold text-[#1E3A8A]">
+                  <Paperclip className="h-3.5 w-3.5" />
+                  <span>
+                    เตรียมส่งไฟล์: {chatFile.name} (
+                    {Math.max(1, Math.round(chatFile.size / 1024))} KB)
+                  </span>
+                </span>
                 <button
                   type="button"
                   onClick={() => {
-                    setShowChatAttach(false);
-                    setChatAttach("");
+                    setChatFile(null);
+                    if (chatFileInputRef.current)
+                      chatFileInputRef.current.value = "";
                   }}
-                  className="text-xs text-slate-400 hover:text-slate-600"
+                  className="text-slate-400 hover:text-rose-600"
                 >
-                  ปิด
+                  <X className="h-4 w-4" />
                 </button>
               </div>
             )}
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => setShowChatAttach((v) => !v)}
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 hover:text-[#1E3A8A]"
+                onClick={() => chatFileInputRef.current?.click()}
+                title="เลือกไฟล์จากเครื่องเพื่อส่งในแชท"
+                className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-600 hover:border-blue-300 hover:text-[#1E3A8A]"
               >
                 <Paperclip className="h-4 w-4" />
+                <span className="hidden sm:inline">เพิ่มไฟล์</span>
               </button>
               <input
                 value={chatDraft}
                 onChange={(e) => setChatDraft(e.target.value)}
-                placeholder={`ส่งข้อความถึงกลุ่ม ${activeDept.name}...`}
+                placeholder={`พิมพ์ข้อความคุยกับทุกคนในกลุ่ม ${activeDept.name}...`}
                 className="flex-1 rounded-full border border-slate-200 bg-white px-4 py-2.5 text-sm outline-none focus:border-[#1E3A8A]"
               />
               <button
                 type="submit"
-                className="inline-flex items-center gap-1.5 rounded-full bg-[#1E3A8A] px-5 py-2.5 text-xs font-semibold text-white hover:bg-blue-800"
+                disabled={sendingChat}
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#1E3A8A] px-5 py-2.5 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-60"
               >
                 <Send className="h-3.5 w-3.5" />
-                <span>ส่ง</span>
+                <span>{sendingChat ? "กำลังส่ง..." : "ส่ง"}</span>
               </button>
             </div>
           </form>
@@ -1907,19 +2065,33 @@ export default function WorkGroupsPage() {
                       </p>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() =>
-                        uploadFileVersion(
-                          f.id,
-                          `อัปเดตเวอร์ชันใหม่ V${f.currentVersion + 1}`
-                        )
-                      }
-                      className="inline-flex items-center gap-1.5 self-start rounded-full border border-slate-200 bg-slate-50 px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-blue-50 hover:text-[#1E3A8A] sm:self-auto"
-                    >
-                      <History className="h-3.5 w-3.5" />
-                      <span>อัปเดตเป็น V{f.currentVersion + 1}</span>
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                      {f.storagePath && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void downloadFromStorage(f.storagePath!, f.name)
+                          }
+                          className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3.5 py-1.5 text-xs font-semibold text-[#1E3A8A] hover:bg-[#1E3A8A] hover:text-white"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          <span>ดาวน์โหลด</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          uploadFileVersion(
+                            f.id,
+                            `อัปเดตเวอร์ชันใหม่ V${f.currentVersion + 1}`
+                          )
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-blue-50 hover:text-[#1E3A8A]"
+                      >
+                        <History className="h-3.5 w-3.5" />
+                        <span>อัปเดตเป็น V{f.currentVersion + 1}</span>
+                      </button>
+                    </div>
                   </div>
                 );
               })}

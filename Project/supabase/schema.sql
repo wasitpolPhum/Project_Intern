@@ -178,6 +178,7 @@ CREATE TABLE IF NOT EXISTS public.files (
   uploaded_at_label TEXT NOT NULL,
   current_version INT NOT NULL DEFAULT 1,
   description TEXT NOT NULL DEFAULT '',
+  storage_path TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 

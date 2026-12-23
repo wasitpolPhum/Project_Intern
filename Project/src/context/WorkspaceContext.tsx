@@ -5,6 +5,7 @@ import { isSupabaseConfigured, supabase } from "@/lib/supabase";
 import {
   ensureUserProfile,
   fetchWorkspaceFromSupabase,
+  inferWorkspaceFileType,
   syncDelete,
   syncInsert,
   syncUpdate,
@@ -123,6 +124,7 @@ interface WorkspaceContextValue extends WorkspaceState {
     revisionLabels?: string[]
   ) => void;
   toggleRevisionItem: (taskId: string, submissionId: string, itemId: string) => void;
+  ensureDepartmentChannel: (deptId: string) => Promise<Channel | null>;
   sendMessage: (
     channelId: string,
     content: string,
@@ -149,7 +151,8 @@ interface WorkspaceContextValue extends WorkspaceState {
     fileType: WorkspaceFile["fileType"],
     departmentId: string,
     description: string,
-    taskId?: string
+    taskId?: string,
+    options?: { storagePath?: string; sizeLabel?: string }
   ) => void;
   uploadFileVersion: (fileId: string, note: string) => void;
   addCalendarEvent: (
@@ -1429,6 +1432,97 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     }));
   };
 
+  const ensureDepartmentChannel = async (
+    deptId: string
+  ): Promise<Channel | null> => {
+    if (!deptId) return null;
+    const existing = state.channels.find(
+      (c) => c.kind === "department" && c.departmentId === deptId
+    );
+    if (existing) return existing;
+
+    const dept = state.departments.find((d) => d.id === deptId);
+    if (!dept) return null;
+
+    if (supabase) {
+      const { data: remoteCh } = await supabase
+        .from("channels")
+        .select("*")
+        .eq("department_id", deptId)
+        .eq("kind", "department")
+        .maybeSingle();
+      if (remoteCh) {
+        const mapped: Channel = {
+          id: remoteCh.id,
+          name: remoteCh.name,
+          kind: "department",
+          departmentId: remoteCh.department_id ?? deptId,
+          description: remoteCh.description ?? "",
+          unreadCount: remoteCh.unread_count ?? 0,
+          memberIds: state.members
+            .filter(
+              (m) =>
+                m.departmentIds.includes(deptId) ||
+                m.primaryDepartmentId === deptId
+            )
+            .map((m) => m.id),
+        };
+        setState((prev) => ({
+          ...prev,
+          channels: prev.channels.some((c) => c.id === mapped.id)
+            ? prev.channels
+            : [...prev.channels, mapped],
+        }));
+        return mapped;
+      }
+    }
+
+    const memberIds = Array.from(
+      new Set([
+        currentUser.id,
+        ...state.members
+          .filter(
+            (m) =>
+              m.departmentIds.includes(deptId) ||
+              m.primaryDepartmentId === deptId
+          )
+          .map((m) => m.id),
+      ])
+    );
+    const created: Channel = {
+      id: `ch-${deptId}`,
+      name: dept.name.trim().toLowerCase().replace(/\s+/g, "-"),
+      kind: "department",
+      departmentId: deptId,
+      description: `ห้องพูดคุยของกลุ่มงาน ${dept.name}`,
+      memberIds,
+      unreadCount: 0,
+    };
+
+    setState((prev) => ({
+      ...prev,
+      channels: prev.channels.some((c) => c.id === created.id)
+        ? prev.channels
+        : [...prev.channels, created],
+    }));
+
+    await syncUpsert("channels", {
+      id: created.id,
+      workspace_id: "ws-main",
+      name: created.name,
+      kind: created.kind,
+      department_id: deptId,
+      description: created.description,
+    });
+    for (const uid of memberIds) {
+      await syncUpsert("channel_members", {
+        channel_id: created.id,
+        user_id: uid,
+      });
+    }
+    return created;
+  };
+
   const sendMessage = (
     channelId: string,
     content: string,
@@ -1458,6 +1552,25 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       reply_to_id: msg.replyToId ?? null,
       attachment_json: msg.attachment ?? null,
     });
+
+    if (attachment) {
+      const targetChannel = state.channels.find((c) => c.id === channelId);
+      const deptId = targetChannel?.departmentId;
+      if (deptId) {
+        uploadFile(
+          attachment.name,
+          "06. Projects",
+          inferWorkspaceFileType(attachment.name),
+          deptId,
+          `แชร์ในห้องแชท ${targetChannel?.name ?? "กลุ่ม"}`,
+          targetChannel?.taskId,
+          {
+            storagePath: attachment.storagePath,
+            sizeLabel: attachment.size,
+          }
+        );
+      }
+    }
   };
 
   const togglePinMessage = (messageId: string) => {
@@ -1637,28 +1750,31 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     fileType: WorkspaceFile["fileType"],
     departmentId: string,
     description: string,
-    taskId?: string
+    taskId?: string,
+    options?: { storagePath?: string; sizeLabel?: string }
   ) => {
     const ts = nowLabel();
+    const resolvedSize = options?.sizeLabel || "1.0 MB";
     const newFile: WorkspaceFile = {
       id: `file-${Date.now()}`,
       name: name.trim(),
       folder,
       fileType,
-      size: "1.0 MB",
+      size: resolvedSize,
       departmentId,
       taskId,
       uploadedById: currentUser.id,
       uploadedAt: ts,
       currentVersion: 1,
       description: description.trim() || "อัปโหลดเข้าสู่คลังเอกสารกลาง",
+      storagePath: options?.storagePath,
       versions: [
         {
           version: 1,
           uploadedById: currentUser.id,
           uploadedAt: ts,
           note: "อัปโหลดครั้งแรก",
-          size: "1.0 MB",
+          size: resolvedSize,
         },
       ],
     };
@@ -1688,6 +1804,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       uploaded_at_label: newFile.uploadedAt,
       current_version: 1,
       description: newFile.description,
+      storage_path: newFile.storagePath ?? null,
     }).then(() =>
       syncInsert("file_versions", {
         id: `fv-${Date.now()}`,
@@ -1873,6 +1990,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         submitTaskWork,
         reviewTaskSubmission,
         toggleRevisionItem,
+        ensureDepartmentChannel,
         sendMessage,
         togglePinMessage,
         toggleSaveMessage,

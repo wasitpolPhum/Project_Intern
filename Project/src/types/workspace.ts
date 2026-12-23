@@ -122,6 +122,7 @@ export interface ChatAttachment {
   name: string;
   size: string;
   type: "pdf" | "doc" | "xls" | "ppt" | "img" | "link";
+  storagePath?: string;
 }
 
 export interface ChatMessage {
@@ -164,6 +165,7 @@ export interface WorkspaceFile {
   currentVersion: number;
   versions: FileVersion[];
   description: string;
+  storagePath?: string;
 }
 
 export interface AnnouncementComment {
