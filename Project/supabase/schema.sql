@@ -49,12 +49,14 @@ CREATE TABLE IF NOT EXISTS public.departments (
   badge_bg TEXT NOT NULL DEFAULT 'bg-blue-50',
   badge_text TEXT NOT NULL DEFAULT 'text-blue-700',
   head_id TEXT REFERENCES public.profiles(id) ON DELETE SET NULL,
+  custom_roles TEXT[] NOT NULL DEFAULT ARRAY['หัวหน้ากลุ่ม', 'ผู้ประสานงาน', 'ผู้รับผิดชอบงาน', 'สมาชิก'],
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE TABLE IF NOT EXISTS public.department_members (
-  department_id TEXT REFERENCES public.departments(id) ON DELETE CASCADE,
+  department_id TEXT NOT NULL REFERENCES public.departments(id) ON DELETE CASCADE,
   user_id TEXT NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  group_role TEXT NOT NULL DEFAULT 'สมาชิก',
   is_primary BOOLEAN NOT NULL DEFAULT TRUE,
   PRIMARY KEY (department_id, user_id)
 );

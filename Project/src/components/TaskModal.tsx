@@ -49,6 +49,7 @@ export function TaskModal({ taskId, onClose }: TaskModalProps) {
     activityLogs,
     currentUser,
     updateTaskStatus,
+    updateTaskAssignees,
     toggleSubtask,
     addSubtask,
     addTaskComment,
@@ -259,25 +260,59 @@ export function TaskModal({ taskId, onClose }: TaskModalProps) {
               </div>
 
               <div>
-                <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-400">
-                  ผู้รับผิดชอบ ({assignees.length})
-                </h3>
+                <div className="mb-2 flex items-center justify-between">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                    ผู้รับผิดชอบ / มอบหมายงาน ({assignees.length})
+                  </h3>
+                  <span className="text-[11px] text-slate-400">
+                    กดชื่อสมาชิกเพื่อมอบหมายหรือเปลี่ยนผู้รับผิดชอบ
+                  </span>
+                </div>
                 <div className="flex flex-wrap gap-2">
-                  {assignees.map((m) => (
-                    <div
-                      key={m.id}
-                      className="flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs"
-                    >
-                      <span
-                        className="flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold text-white"
-                        style={{ backgroundColor: m.avatarColor }}
+                  {(task.departmentId
+                    ? members.filter(
+                        (m) =>
+                          m.departmentIds.includes(task.departmentId) ||
+                          m.primaryDepartmentId === task.departmentId ||
+                          task.assigneeIds.includes(m.id)
+                      )
+                    : members
+                  ).map((m) => {
+                    const assigned = task.assigneeIds.includes(m.id);
+                    const groupRole = task.departmentId
+                      ? m.departmentRoles?.[task.departmentId] || m.title
+                      : m.title;
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => {
+                          const next = assigned
+                            ? task.assigneeIds.filter((id) => id !== m.id)
+                            : [...task.assigneeIds, m.id];
+                          updateTaskAssignees(task.id, next);
+                        }}
+                        className={`flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs transition ${
+                          assigned
+                            ? "border-[#1E3A8A] bg-blue-50 text-[#1E3A8A]"
+                            : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                        }`}
                       >
-                        {m.initials}
-                      </span>
-                      <span className="font-semibold text-slate-800">{m.name}</span>
-                      <span className="text-slate-400">· {m.title}</span>
-                    </div>
-                  ))}
+                        <span
+                          className="flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold text-white"
+                          style={{ backgroundColor: m.avatarColor }}
+                        >
+                          {m.initials}
+                        </span>
+                        <span className="font-semibold">{m.name}</span>
+                        {groupRole && (
+                          <span className="text-[11px] text-slate-400">
+                            · {groupRole}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 

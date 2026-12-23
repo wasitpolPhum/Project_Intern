@@ -12,6 +12,7 @@ interface CreateTaskModalProps {
   initialTitle?: string;
   initialDescription?: string;
   initialDepartmentId?: string;
+  initialAssigneeIds?: string[];
   initialDueDate?: string;
   sourceMessageId?: string;
   sourceChannelName?: string;
@@ -24,6 +25,7 @@ export function CreateTaskModal({
   initialTitle = "",
   initialDescription = "",
   initialDepartmentId,
+  initialAssigneeIds,
   initialDueDate = "2026-12-25",
   sourceMessageId,
   sourceChannelName,
@@ -44,7 +46,11 @@ export function CreateTaskModal({
   const [projectName, setProjectName] = useState("General Operations");
   const [priority, setPriority] = useState<TaskPriority>("Medium");
   const [dueDate, setDueDate] = useState(initialDueDate);
-  const [assigneeIds, setAssigneeIds] = useState<string[]>([currentUser.id]);
+  const [assigneeIds, setAssigneeIds] = useState<string[]>(
+    initialAssigneeIds && initialAssigneeIds.length > 0
+      ? initialAssigneeIds
+      : [currentUser.id]
+  );
   const [subtasks, setSubtasks] = useState<string[]>([
     "วางแผนและเตรียมข้อมูล",
     "ดำเนินการและตรวจสอบ",
@@ -58,19 +64,33 @@ export function CreateTaskModal({
       setDescription(initialDescription);
       setDepartmentId(initialDepartmentId || departments[0]?.id || "");
       setDueDate(initialDueDate);
-      setAssigneeIds([currentUser.id]);
+      setAssigneeIds(
+        initialAssigneeIds && initialAssigneeIds.length > 0
+          ? initialAssigneeIds
+          : [currentUser.id]
+      );
     }
   }, [
     open,
     initialTitle,
     initialDescription,
     initialDepartmentId,
+    initialAssigneeIds,
     initialDueDate,
     departments,
     currentUser.id,
   ]);
 
   if (!open) return null;
+
+  const eligibleMembers = departmentId
+    ? members.filter(
+        (m) =>
+          m.departmentIds.includes(departmentId) ||
+          m.primaryDepartmentId === departmentId
+      )
+    : members;
+  const assignableList = eligibleMembers.length > 0 ? eligibleMembers : members;
 
   const applyTemplate = (tplId: string) => {
     const tpl = TASK_TEMPLATES.find((t) => t.id === tplId);
@@ -286,6 +306,51 @@ export function CreateTaskModal({
             </div>
           </div>
 
+          {/* Direct Assignee Delegation Picker */}
+          <div>
+            <div className="mb-1.5 flex items-center justify-between">
+              <label className="text-sm font-semibold text-slate-800">
+                มอบหมายงานให้ ({assigneeIds.length} คน)
+              </label>
+              <span className="text-xs text-slate-400">
+                ทุกคนในกลุ่มสามารถเลือกมอบหมายงานได้
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {assignableList.map((m) => {
+                const selected = assigneeIds.includes(m.id);
+                const groupRole = departmentId
+                  ? m.departmentRoles?.[departmentId] || m.title
+                  : m.title;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => toggleAssignee(m.id)}
+                    className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
+                      selected
+                        ? "border-[#1E3A8A] bg-blue-50 text-[#1E3A8A]"
+                        : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                    }`}
+                  >
+                    <span
+                      className="flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold text-white"
+                      style={{ backgroundColor: m.avatarColor }}
+                    >
+                      {m.initials}
+                    </span>
+                    <span>{m.name}</span>
+                    {groupRole && (
+                      <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-500">
+                        {groupRole}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Checklist */}
           <div>
             <label className="mb-2 block text-sm font-semibold text-slate-800">
@@ -366,36 +431,6 @@ export function CreateTaskModal({
                   placeholder="ชื่อโปรเจกต์ (ถ้ามี)"
                   className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs outline-none focus:border-blue-600"
                 />
-                <div>
-                  <p className="mb-1.5 text-xs font-semibold text-slate-600">
-                    ผู้รับผิดชอบ:
-                  </p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {members.map((m) => {
-                      const selected = assigneeIds.includes(m.id);
-                      return (
-                        <button
-                          key={m.id}
-                          type="button"
-                          onClick={() => toggleAssignee(m.id)}
-                          className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition ${
-                            selected
-                              ? "border-blue-600 bg-blue-50 text-blue-700"
-                              : "border-slate-200 bg-white text-slate-600"
-                          }`}
-                        >
-                          <span
-                            className="flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold text-white"
-                            style={{ backgroundColor: m.avatarColor }}
-                          >
-                            {m.initials}
-                          </span>
-                          <span>{m.name}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
               </div>
             )}
           </div>

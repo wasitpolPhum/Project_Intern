@@ -100,12 +100,16 @@ interface WorkspaceContextValue extends WorkspaceState {
   ) => void;
   deleteDepartment: (deptId: string) => void;
   toggleDepartmentMember: (deptId: string, userId: string) => void;
+  addGroupRole: (deptId: string, roleName: string) => void;
+  removeGroupRole: (deptId: string, roleName: string) => void;
+  setMemberGroupRole: (deptId: string, userId: string, groupRole: string) => void;
   joinDepartmentByCode: (
     code: string
   ) => Promise<{ ok: boolean; message: string; deptId?: string }>;
   regenerateJoinCode: (deptId: string) => string;
   createTask: (input: NewTaskInput) => Task;
   updateTaskStatus: (taskId: string, status: TaskStatus) => void;
+  updateTaskAssignees: (taskId: string, assigneeIds: string[]) => void;
   toggleSubtask: (taskId: string, subtaskId: string) => void;
   addSubtask: (taskId: string, title: string) => void;
   toggleMyDay: (taskId: string) => void;
@@ -430,6 +434,12 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       new Set([currentUser.id, headId, ...(memberIds ?? [])].filter(Boolean))
     );
     const resolvedHeadId = headId || currentUser.id;
+    const defaultRoles = [
+      "หัวหน้ากลุ่ม",
+      "ผู้ประสานงาน",
+      "ผู้รับผิดชอบงาน",
+      "สมาชิก",
+    ];
     const dept: Department = {
       id: newId,
       name: name.trim(),
@@ -437,6 +447,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       description: description.trim() || "กลุ่มงานที่กำหนดเอง",
       category,
       joinCode,
+      customRoles: defaultRoles,
       color,
       badgeBg: "bg-blue-50",
       badgeText: "text-blue-700",
@@ -459,6 +470,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       description: dept.description,
       category: dept.category,
       join_code: joinCode,
+      custom_roles: defaultRoles,
       color: dept.color,
       badge_bg: dept.badgeBg,
       badge_text: dept.badgeText,
@@ -476,6 +488,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         await syncUpsert("department_members", {
           department_id: dept.id,
           user_id: uid,
+          group_role: uid === resolvedHeadId ? "หัวหน้ากลุ่ม" : "สมาชิก",
           is_primary: false,
         });
         await syncUpsert("channel_members", {
@@ -490,7 +503,14 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       channels: [...prev.channels, ch],
       members: prev.members.map((m) =>
         initialMembers.includes(m.id) && !m.departmentIds.includes(newId)
-          ? { ...m, departmentIds: [...m.departmentIds, newId] }
+          ? {
+              ...m,
+              departmentIds: [...m.departmentIds, newId],
+              departmentRoles: {
+                ...(m.departmentRoles ?? {}),
+                [newId]: m.id === resolvedHeadId ? "หัวหน้ากลุ่ม" : "สมาชิก",
+              },
+            }
           : m
       ),
     }));
@@ -703,6 +723,92 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     return nextCode;
   };
 
+  const addGroupRole = (deptId: string, roleName: string) => {
+    const clean = roleName.trim();
+    if (!clean) return;
+    const dept = state.departments.find((d) => d.id === deptId);
+    if (!dept) return;
+    const existing = dept.customRoles ?? [
+      "หัวหน้ากลุ่ม",
+      "ผู้ประสานงาน",
+      "ผู้รับผิดชอบงาน",
+      "สมาชิก",
+    ];
+    if (existing.includes(clean)) return;
+    const nextRoles = [...existing, clean];
+    void syncUpdate("departments", { id: deptId }, { custom_roles: nextRoles });
+    setState((prev) => ({
+      ...prev,
+      departments: prev.departments.map((d) =>
+        d.id === deptId ? { ...d, customRoles: nextRoles } : d
+      ),
+    }));
+  };
+
+  const removeGroupRole = (deptId: string, roleName: string) => {
+    const dept = state.departments.find((d) => d.id === deptId);
+    if (!dept) return;
+    const existing = dept.customRoles ?? ["หัวหน้ากลุ่ม", "สมาชิก"];
+    if (existing.length <= 1) return;
+    const nextRoles = existing.filter((r) => r !== roleName);
+    void syncUpdate("departments", { id: deptId }, { custom_roles: nextRoles });
+    setState((prev) => ({
+      ...prev,
+      departments: prev.departments.map((d) =>
+        d.id === deptId ? { ...d, customRoles: nextRoles } : d
+      ),
+    }));
+  };
+
+  const setMemberGroupRole = (
+    deptId: string,
+    userId: string,
+    groupRole: string
+  ) => {
+    const cleanRole = groupRole.trim() || "สมาชิก";
+    void syncUpsert("department_members", {
+      department_id: deptId,
+      user_id: userId,
+      group_role: cleanRole,
+      is_primary: false,
+    });
+    const memberName =
+      state.members.find((m) => m.id === userId)?.name ?? "สมาชิก";
+    const log: ActivityLog = {
+      id: `log-${Date.now()}`,
+      actorId: currentUser.id,
+      action: "กำหนดตำแหน่งในกลุ่ม",
+      detail: `${memberName} → ${cleanRole}`,
+      timestamp: nowLabel(),
+    };
+    void syncInsert("activity_logs", {
+      id: log.id,
+      workspace_id: "ws-main",
+      actor_id: log.actorId,
+      action: log.action,
+      detail: log.detail,
+      timestamp_label: log.timestamp,
+    });
+    setState((prev) => ({
+      ...prev,
+      members: prev.members.map((m) =>
+        m.id === userId
+          ? {
+              ...m,
+              departmentIds: m.departmentIds.includes(deptId)
+                ? m.departmentIds
+                : [...m.departmentIds, deptId],
+              departmentRoles: {
+                ...(m.departmentRoles ?? {}),
+                [deptId]: cleanRole,
+              },
+            }
+          : m
+      ),
+      activityLogs: [log, ...prev.activityLogs],
+    }));
+  };
+
   const createTask = (input: NewTaskInput): Task => {
     const nextNum = 101 + state.tasks.length;
     const newTaskId = `task-${Date.now()}`;
@@ -888,6 +994,48 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     setState((prev) => ({
       ...prev,
       tasks: prev.tasks.map((t) => (t.id === taskId ? { ...t, status } : t)),
+      activityLogs: [log, ...prev.activityLogs],
+    }));
+  };
+
+  const updateTaskAssignees = (taskId: string, assigneeIds: string[]) => {
+    const target = state.tasks.find((t) => t.id === taskId);
+    if (!target) return;
+    const nextIds = Array.from(new Set(assigneeIds.filter(Boolean)));
+    const names = nextIds
+      .map((id) => state.members.find((m) => m.id === id)?.name)
+      .filter(Boolean)
+      .join(", ");
+
+    void syncDelete("task_assignees", { task_id: taskId }).then(async () => {
+      for (const uid of nextIds) {
+        await syncInsert("task_assignees", { task_id: taskId, user_id: uid });
+      }
+    });
+
+    const log: ActivityLog = {
+      id: `log-${Date.now()}`,
+      taskId,
+      actorId: currentUser.id,
+      action: "มอบหมายงาน",
+      detail: `${target.code} · มอบหมายให้ ${names || "ไม่มีผู้รับผิดชอบ"}`,
+      timestamp: nowLabel(),
+    };
+    void syncInsert("activity_logs", {
+      id: log.id,
+      workspace_id: "ws-main",
+      task_id: taskId,
+      actor_id: log.actorId,
+      action: log.action,
+      detail: log.detail,
+      timestamp_label: log.timestamp,
+    });
+
+    setState((prev) => ({
+      ...prev,
+      tasks: prev.tasks.map((t) =>
+        t.id === taskId ? { ...t, assigneeIds: nextIds } : t
+      ),
       activityLogs: [log, ...prev.activityLogs],
     }));
   };
@@ -1710,10 +1858,14 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         updateDepartment,
         deleteDepartment,
         toggleDepartmentMember,
+        addGroupRole,
+        removeGroupRole,
+        setMemberGroupRole,
         joinDepartmentByCode,
         regenerateJoinCode,
         createTask,
         updateTaskStatus,
+        updateTaskAssignees,
         toggleSubtask,
         addSubtask,
         toggleMyDay,

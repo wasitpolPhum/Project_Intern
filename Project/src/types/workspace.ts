@@ -16,6 +16,7 @@ export interface Member {
   email: string;
   role: Role;
   departmentIds: string[];
+  departmentRoles?: Record<string, string>;
   primaryDepartmentId: string;
   title: string;
   initials: string;
@@ -30,6 +31,7 @@ export interface Department {
   description: string;
   category?: string;
   joinCode?: string;
+  customRoles?: string[];
   color: string;
   badgeBg: string;
   badgeText: string;

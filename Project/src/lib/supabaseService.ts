@@ -240,20 +240,29 @@ export async function fetchWorkspaceFromSupabase(): Promise<SupabaseHydrationPay
     const depts = deptsRes.data ?? [];
     const deptMembers = deptMembersRes.data ?? [];
 
-    const members: Member[] = profiles.map((p) => ({
-      id: p.id,
-      name: p.name,
-      email: p.email,
-      role: p.role,
-      primaryDepartmentId: p.primary_department_id ?? depts[0]?.id ?? "",
-      departmentIds: deptMembers
+    const members: Member[] = profiles.map((p) => {
+      const roleMap: Record<string, string> = {};
+      deptMembers
         .filter((dm) => dm.user_id === p.id)
-        .map((dm) => dm.department_id),
-      title: p.title ?? "",
-      initials: p.initials,
-      avatarColor: p.avatar_color ?? "#1E3A8A",
-      isOnline: Boolean(p.is_online),
-    }));
+        .forEach((dm) => {
+          roleMap[dm.department_id] = dm.group_role ?? "สมาชิก";
+        });
+      return {
+        id: p.id,
+        name: p.name,
+        email: p.email,
+        role: p.role,
+        primaryDepartmentId: p.primary_department_id ?? depts[0]?.id ?? "",
+        departmentIds: deptMembers
+          .filter((dm) => dm.user_id === p.id)
+          .map((dm) => dm.department_id),
+        departmentRoles: roleMap,
+        title: p.title ?? "",
+        initials: p.initials,
+        avatarColor: p.avatar_color ?? "#1E3A8A",
+        isOnline: Boolean(p.is_online),
+      };
+    });
 
     const departments: Department[] = depts.map((d) => ({
       id: d.id,
@@ -262,6 +271,10 @@ export async function fetchWorkspaceFromSupabase(): Promise<SupabaseHydrationPay
       description: d.description ?? "",
       category: d.category ?? "ทั่วไป",
       joinCode: d.join_code ?? undefined,
+      customRoles:
+        Array.isArray(d.custom_roles) && d.custom_roles.length > 0
+          ? d.custom_roles
+          : ["หัวหน้ากลุ่ม", "ผู้ประสานงาน", "ผู้รับผิดชอบงาน", "สมาชิก"],
       color: d.color,
       badgeBg: d.badge_bg,
       badgeText: d.badge_text,

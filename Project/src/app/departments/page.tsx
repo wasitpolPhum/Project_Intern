@@ -199,9 +199,13 @@ export default function WorkGroupsPage() {
     updateDepartment,
     deleteDepartment,
     toggleDepartmentMember,
+    addGroupRole,
+    removeGroupRole,
+    setMemberGroupRole,
     joinDepartmentByCode,
     regenerateJoinCode,
     updateTaskStatus,
+    updateTaskAssignees,
     uploadFile,
     uploadFileVersion,
     sendMessage,
@@ -220,6 +224,11 @@ export default function WorkGroupsPage() {
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [createTaskOpen, setCreateTaskOpen] = useState(false);
+  const [delegateAssigneeIds, setDelegateAssigneeIds] = useState<string[] | undefined>(
+    undefined
+  );
+  const [newRoleInput, setNewRoleInput] = useState("");
+  const [assigningTaskId, setAssigningTaskId] = useState<string | null>(null);
   const [uploadOpen, setUploadOpen] = useState(false);
 
   // Create / Edit Group modal
@@ -969,9 +978,18 @@ export default function WorkGroupsPage() {
                   />
                 </button>
               </div>
-              <p className="text-xs text-slate-500">
-                {deptMembers.length} สมาชิก · {activeDept.category || "กลุ่มงาน"}
-              </p>
+              <button
+                type="button"
+                onClick={() => setShowMembersPanel((v) => !v)}
+                className="flex items-center gap-1.5 text-left text-xs text-slate-500 transition hover:text-[#1E3A8A]"
+              >
+                <span>
+                  {deptMembers.length} สมาชิก · {activeDept.category || "กลุ่มงาน"}
+                </span>
+                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
+                  ตำแหน่ง & มอบหมายงาน
+                </span>
+              </button>
             </div>
           </div>
 
@@ -1120,17 +1138,19 @@ export default function WorkGroupsPage() {
         )}
       </div>
 
-      {/* Expandable Members & Invite Code Panel (Triggered by UserPlus icon) */}
+      {/* Expandable Members, Positions & Invite Code Panel (Triggered by UserPlus icon) */}
       {showMembersPanel && (
-        <div className="rounded-2xl border border-blue-200 bg-white p-5 shadow-card">
+        <div className="space-y-4 rounded-2xl border border-blue-200 bg-white p-5 shadow-card">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
             <div>
               <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
                 <Users className="h-4 w-4 text-blue-600" />
-                <span>สมาชิกในกลุ่ม {activeDept.name} ({deptMembers.length})</span>
+                <span>
+                  สมาชิก ตำแหน่ง และรหัสเชิญกลุ่ม {activeDept.name} ({deptMembers.length})
+                </span>
               </h2>
               <p className="text-xs text-slate-500">
-                แชร์รหัสเชิญให้เพื่อนนำมากรอกเพื่อเข้าร่วมกลุ่มนี้ร่วมกัน
+                เพิ่มตำแหน่งในกลุ่ม กำหนดตำแหน่งให้สมาชิกแต่ละคน หรือกดปุ่มมอบหมายงานให้ทำได้ทันที
               </p>
             </div>
 
@@ -1174,51 +1194,169 @@ export default function WorkGroupsPage() {
             </div>
           </div>
 
-          <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+          {/* Custom Group Positions Manager */}
+          <div className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4">
+            <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+              <div>
+                <p className="text-xs font-bold text-slate-800">
+                  ตำแหน่งภายในกลุ่มนี้
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  เพิ่มตำแหน่งที่ต้องการใช้ในกลุ่ม เช่น ฝ่ายออกแบบ, คนทำสไลด์, Dev, ตรวจเอกสาร
+                </p>
+              </div>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!newRoleInput.trim()) return;
+                  addGroupRole(activeDept.id, newRoleInput);
+                  setNewRoleInput("");
+                }}
+                className="flex items-center gap-2"
+              >
+                <input
+                  value={newRoleInput}
+                  onChange={(e) => setNewRoleInput(e.target.value)}
+                  placeholder="ชื่อตำแหน่งใหม่..."
+                  className="w-40 rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs outline-none focus:border-[#1E3A8A] sm:w-48"
+                />
+                <button
+                  type="submit"
+                  className="inline-flex items-center gap-1 rounded-full bg-[#1E3A8A] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-800"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>เพิ่มตำแหน่ง</span>
+                </button>
+              </form>
+            </div>
+
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {(activeDept.customRoles ?? [
+                "หัวหน้ากลุ่ม",
+                "ผู้ประสานงาน",
+                "ผู้รับผิดชอบงาน",
+                "สมาชิก",
+              ]).map((roleLabel) => (
+                <span
+                  key={roleLabel}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-semibold text-slate-700"
+                >
+                  <span>{roleLabel}</span>
+                  {(activeDept.customRoles?.length ?? 4) > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => removeGroupRole(activeDept.id, roleLabel)}
+                      title="ลบตำแหน่งนี้"
+                      className="text-slate-400 hover:text-rose-600"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  )}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          {/* Members List with Role Selector + Direct Delegate Task */}
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             {members.map((m) => {
               const inGroup =
                 m.departmentIds.includes(activeDept.id) ||
                 m.primaryDepartmentId === activeDept.id;
+              const currentGroupRole =
+                m.departmentRoles?.[activeDept.id] ||
+                (activeDept.headId === m.id ? "หัวหน้ากลุ่ม" : "สมาชิก");
+              const roleChoices = Array.from(
+                new Set([
+                  ...(activeDept.customRoles ?? [
+                    "หัวหน้ากลุ่ม",
+                    "ผู้ประสานงาน",
+                    "ผู้รับผิดชอบงาน",
+                    "สมาชิก",
+                  ]),
+                  currentGroupRole,
+                ])
+              );
               return (
                 <div
                   key={m.id}
-                  className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50/60 px-3.5 py-2.5"
+                  className="flex flex-col justify-between gap-3 rounded-2xl border border-slate-200/80 bg-slate-50/50 p-3.5 sm:flex-row sm:items-center"
                 >
                   <div className="flex items-center gap-2.5">
                     <span
-                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
                       style={{ backgroundColor: m.avatarColor }}
                     >
                       {m.initials}
                     </span>
-                    <div>
-                      <p className="text-xs font-bold text-slate-900">{m.name}</p>
-                      <p className="text-[11px] text-slate-500">
-                        {m.title || m.role}
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-bold text-slate-900">
+                        {m.name}
+                      </p>
+                      <p className="truncate text-[11px] text-slate-500">
+                        {inGroup ? currentGroupRole : m.title || m.role}
                       </p>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => toggleDepartmentMember(activeDept.id, m.id)}
-                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
-                      inGroup
-                        ? "border border-slate-200 bg-white text-slate-600 hover:border-rose-200 hover:text-rose-600"
-                        : "bg-[#1E3A8A] text-white hover:bg-blue-800"
-                    }`}
-                  >
-                    {inGroup ? (
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {inGroup && (
                       <>
-                        <UserMinus className="h-3 w-3" />
-                        <span>อยู่ในกลุ่ม</span>
-                      </>
-                    ) : (
-                      <>
-                        <UserPlus className="h-3 w-3" />
-                        <span>เพิ่ม</span>
+                        <select
+                          value={currentGroupRole}
+                          onChange={(e) =>
+                            setMemberGroupRole(
+                              activeDept.id,
+                              m.id,
+                              e.target.value
+                            )
+                          }
+                          aria-label={`ตำแหน่งของ ${m.name}`}
+                          className="rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 outline-none focus:border-[#1E3A8A]"
+                        >
+                          {roleChoices.map((r) => (
+                            <option key={r} value={r}>
+                              {r}
+                            </option>
+                          ))}
+                        </select>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDelegateAssigneeIds([m.id]);
+                            setCreateTaskOpen(true);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-[#1E3A8A] transition hover:bg-[#1E3A8A] hover:text-white"
+                        >
+                          <Plus className="h-3 w-3" />
+                          <span>มอบหมายงาน</span>
+                        </button>
                       </>
                     )}
-                  </button>
+
+                    <button
+                      type="button"
+                      onClick={() => toggleDepartmentMember(activeDept.id, m.id)}
+                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                        inGroup
+                          ? "border border-slate-200 bg-white text-slate-600 hover:border-rose-200 hover:text-rose-600"
+                          : "bg-[#1E3A8A] text-white hover:bg-blue-800"
+                      }`}
+                    >
+                      {inGroup ? (
+                        <>
+                          <UserMinus className="h-3 w-3" />
+                          <span>ออก</span>
+                        </>
+                      ) : (
+                        <>
+                          <UserPlus className="h-3 w-3" />
+                          <span>เพิ่มเข้ากลุ่ม</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
                 </div>
               );
             })}
@@ -1272,11 +1410,14 @@ export default function WorkGroupsPage() {
                 {deptTasks.length > 0 && (
                   <button
                     type="button"
-                    onClick={() => setCreateTaskOpen(true)}
+                    onClick={() => {
+                      setDelegateAssigneeIds(undefined);
+                      setCreateTaskOpen(true);
+                    }}
                     className="inline-flex items-center gap-1 rounded-full bg-[#1E3A8A] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-800"
                   >
                     <Plus className="h-3.5 w-3.5" />
-                    <span>สร้างงานใหม่</span>
+                    <span>สร้างและมอบหมายงาน</span>
                   </button>
                 )}
                 <button
@@ -1302,7 +1443,10 @@ export default function WorkGroupsPage() {
                 </p>
                 <button
                   type="button"
-                  onClick={() => setCreateTaskOpen(true)}
+                  onClick={() => {
+                    setDelegateAssigneeIds(undefined);
+                    setCreateTaskOpen(true);
+                  }}
                   className="mt-5 inline-flex items-center gap-2 rounded-full bg-[#1E3A8A] px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800"
                 >
                   <Plus className="h-4 w-4" />
@@ -1315,61 +1459,161 @@ export default function WorkGroupsPage() {
                   const st = getStatusStyle(task.status);
                   const progress = calcTaskProgress(task.subtasks);
                   const nextAct = NEXT_STATUS_ACTION[task.status];
+                  const taskAssignees = members.filter((m) =>
+                    task.assigneeIds.includes(m.id)
+                  );
+                  const creator = members.find((m) => m.id === task.createdById);
+                  const isPickingAssignees = assigningTaskId === task.id;
                   return (
                     <div
                       key={task.id}
                       onClick={() => setSelectedTaskId(task.id)}
-                      className="flex cursor-pointer flex-col justify-between gap-3 rounded-2xl border border-slate-200/80 bg-slate-50/40 p-4 transition hover:border-blue-300 hover:bg-white hover:shadow-xs sm:flex-row sm:items-center"
+                      className="cursor-pointer rounded-2xl border border-slate-200/80 bg-slate-50/40 p-4 transition hover:border-blue-300 hover:bg-white hover:shadow-xs"
                     >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono text-xs font-bold text-slate-400">
-                            {task.code}
-                          </span>
-                          <span
-                            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${st.bg} ${st.text}`}
-                          >
-                            <span className={`h-1.5 w-1.5 rounded-full ${st.dot}`} />
-                            {task.status}
-                          </span>
-                          <span className="text-xs text-slate-400">
-                            ส่ง {formatThaiShortDate(task.dueDate)}
-                          </span>
-                        </div>
-                        <p className="mt-1.5 text-sm font-bold text-slate-900 sm:text-base">
-                          {task.title}
-                        </p>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-3">
-                        <div className="w-28">
-                          <div className="mb-1 flex justify-between text-[11px] font-bold text-slate-600">
-                            <span>Checklist</span>
-                            <span>{progress}%</span>
+                      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono text-xs font-bold text-slate-400">
+                              {task.code}
+                            </span>
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${st.bg} ${st.text}`}
+                            >
+                              <span className={`h-1.5 w-1.5 rounded-full ${st.dot}`} />
+                              {task.status}
+                            </span>
+                            <span className="text-xs text-slate-400">
+                              ส่ง {formatThaiShortDate(task.dueDate)}
+                            </span>
                           </div>
-                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
-                            <div
-                              className={`h-full rounded-full ${
-                                progress === 100 ? "bg-emerald-500" : "bg-blue-600"
-                              }`}
-                              style={{ width: `${progress}%` }}
-                            />
+                          <p className="mt-1.5 text-sm font-bold text-slate-900 sm:text-base">
+                            {task.title}
+                          </p>
+                          <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                            <span>ผู้สั่ง: {creator?.name ?? "สมาชิก"}</span>
+                            <span>·</span>
+                            <span>ผู้รับผิดชอบ:</span>
+                            {taskAssignees.length > 0 ? (
+                              <div className="flex flex-wrap items-center gap-1">
+                                {taskAssignees.map((m) => (
+                                  <span
+                                    key={m.id}
+                                    className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700"
+                                  >
+                                    <span
+                                      className="flex h-4 w-4 items-center justify-center rounded-full text-[9px] font-bold text-white"
+                                      style={{ backgroundColor: m.avatarColor }}
+                                    >
+                                      {m.initials}
+                                    </span>
+                                    <span>{m.name}</span>
+                                    {m.departmentRoles?.[activeDept.id] && (
+                                      <span className="text-[10px] text-slate-400">
+                                        ({m.departmentRoles[activeDept.id]})
+                                      </span>
+                                    )}
+                                  </span>
+                                ))}
+                              </div>
+                            ) : (
+                              <span className="text-amber-600">ยังไม่ระบุ</span>
+                            )}
                           </div>
                         </div>
 
-                        {nextAct && (
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <div className="w-24 sm:w-28">
+                            <div className="mb-1 flex justify-between text-[11px] font-bold text-slate-600">
+                              <span>Checklist</span>
+                              <span>{progress}%</span>
+                            </div>
+                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
+                              <div
+                                className={`h-full rounded-full ${
+                                  progress === 100
+                                    ? "bg-emerald-500"
+                                    : "bg-blue-600"
+                                }`}
+                                style={{ width: `${progress}%` }}
+                              />
+                            </div>
+                          </div>
+
                           <button
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              updateTaskStatus(task.id, nextAct.next);
+                              setAssigningTaskId((cur) =>
+                                cur === task.id ? null : task.id
+                              );
                             }}
-                            className="rounded-full bg-[#1E3A8A]/10 px-3 py-1.5 text-xs font-semibold text-[#1E3A8A] transition hover:bg-[#1E3A8A] hover:text-white"
+                            className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-blue-300 hover:text-[#1E3A8A]"
                           >
-                            {nextAct.label} →
+                            <UserPlus className="h-3.5 w-3.5" />
+                            <span>มอบหมาย</span>
                           </button>
-                        )}
+
+                          {nextAct && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                updateTaskStatus(task.id, nextAct.next);
+                              }}
+                              className="rounded-full bg-[#1E3A8A]/10 px-3 py-1.5 text-xs font-semibold text-[#1E3A8A] transition hover:bg-[#1E3A8A] hover:text-white"
+                            >
+                              {nextAct.label} →
+                            </button>
+                          )}
+                        </div>
                       </div>
+
+                      {/* Inline Quick Assignee Delegation Drawer */}
+                      {isPickingAssignees && (
+                        <div
+                          onClick={(e) => e.stopPropagation()}
+                          className="mt-3 border-t border-slate-200/80 pt-3"
+                        >
+                          <p className="mb-2 text-xs font-bold text-slate-700">
+                            เลือกสมาชิกที่ต้องการมอบหมายงานนี้:
+                          </p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {deptMembers.map((m) => {
+                              const assigned = task.assigneeIds.includes(m.id);
+                              const gRole =
+                                m.departmentRoles?.[activeDept.id] || m.title;
+                              return (
+                                <button
+                                  key={m.id}
+                                  type="button"
+                                  onClick={() => {
+                                    const next = assigned
+                                      ? task.assigneeIds.filter((id) => id !== m.id)
+                                      : [...task.assigneeIds, m.id];
+                                    updateTaskAssignees(task.id, next);
+                                  }}
+                                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition ${
+                                    assigned
+                                      ? "border-[#1E3A8A] bg-[#1E3A8A] text-white"
+                                      : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                                  }`}
+                                >
+                                  <span>{m.name}</span>
+                                  {gRole && (
+                                    <span
+                                      className={`text-[10px] ${
+                                        assigned ? "text-blue-100" : "text-slate-400"
+                                      }`}
+                                    >
+                                      · {gRole}
+                                    </span>
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -1689,8 +1933,12 @@ export default function WorkGroupsPage() {
       <TaskModal taskId={selectedTaskId} onClose={() => setSelectedTaskId(null)} />
       <CreateTaskModal
         open={createTaskOpen}
-        onClose={() => setCreateTaskOpen(false)}
+        onClose={() => {
+          setCreateTaskOpen(false);
+          setDelegateAssigneeIds(undefined);
+        }}
         initialDepartmentId={activeDept.id}
+        initialAssigneeIds={delegateAssigneeIds}
         onCreated={(id) => setSelectedTaskId(id)}
       />
     </div>
