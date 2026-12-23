@@ -4,7 +4,6 @@ import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
-  ArrowLeft,
   Bookmark,
   CheckCircle2,
   Download,
@@ -34,18 +33,21 @@ import { ChatMessage } from "@/types/workspace";
 function ChatPageInner() {
   const searchParams = useSearchParams();
   const {
+    departments,
     channels,
     messages,
     members,
     tasks,
     currentUser,
+    ensureDepartmentChannel,
     sendMessage,
     togglePinMessage,
     toggleSaveMessage,
     markChannelRead,
   } = useWorkspace();
 
-  const [activeChannelId, setActiveChannelId] = useState(channels[0]?.id ?? "");
+  const [activeChannelId, setActiveChannelId] = useState<string>("all");
+  const [composeTargetId, setComposeTargetId] = useState<string>("");
   const [channelSearch, setChannelSearch] = useState("");
   const [msgSearch, setMsgSearch] = useState("");
   const [showMsgSearch, setShowMsgSearch] = useState(false);
@@ -58,40 +60,75 @@ function ChatPageInner() {
 
   const [taskFromMsg, setTaskFromMsg] = useState<ChatMessage | null>(null);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
-  const [mobileShowChat, setMobileShowChat] = useState(false);
+
+  // Ensure every group the user belongs to automatically has a live chat channel
+  useEffect(() => {
+    departments.forEach((d) => {
+      const exists = channels.some(
+        (c) => c.kind === "department" && c.departmentId === d.id
+      );
+      if (!exists) {
+        void ensureDepartmentChannel(d.id);
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [departments, channels.length]);
 
   useEffect(() => {
     const chParam = searchParams.get("channel");
     if (chParam && channels.some((c) => c.id === chParam)) {
       setActiveChannelId(chParam);
-      setMobileShowChat(true);
-    } else if (
-      (!activeChannelId || !channels.some((c) => c.id === activeChannelId)) &&
-      channels[0]
-    ) {
-      setActiveChannelId(channels[0].id);
     }
-  }, [searchParams, channels, activeChannelId]);
+  }, [searchParams, channels]);
 
   useEffect(() => {
-    if (activeChannelId) markChannelRead(activeChannelId);
+    if (
+      (!composeTargetId || !channels.some((c) => c.id === composeTargetId)) &&
+      channels[0]
+    ) {
+      const preferred =
+        channels.find((c) => c.kind === "department") ?? channels[0];
+      setComposeTargetId(preferred.id);
+    }
+  }, [channels, composeTargetId]);
+
+  useEffect(() => {
+    if (activeChannelId !== "all") {
+      markChannelRead(activeChannelId);
+    } else {
+      channels.forEach((c) => {
+        if (c.unreadCount > 0) markChannelRead(c.id);
+      });
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeChannelId]);
+  }, [activeChannelId, channels.length]);
 
-  const activeChannel =
-    channels.find((c) => c.id === activeChannelId) ?? channels[0] ?? null;
+  const isAllMode = activeChannelId === "all";
+  const activeChannel = isAllMode
+    ? null
+    : channels.find((c) => c.id === activeChannelId) ?? null;
 
-  const channelMessages = useMemo(() => {
-    if (!activeChannel) return [];
+  const visibleMessages = useMemo(() => {
     const q = msgSearch.trim().toLowerCase();
     return messages.filter((m) => {
-      if (m.channelId !== activeChannel.id) return false;
+      if (!isAllMode && activeChannel && m.channelId !== activeChannel.id) {
+        return false;
+      }
+      if (
+        isAllMode &&
+        !channels.some((c) => c.id === m.channelId)
+      ) {
+        return false;
+      }
       if (!q) return true;
-      return m.content.toLowerCase().includes(q);
+      return (
+        m.content.toLowerCase().includes(q) ||
+        (m.attachment?.name.toLowerCase().includes(q) ?? false)
+      );
     });
-  }, [messages, activeChannel, msgSearch]);
+  }, [messages, channels, isAllMode, activeChannel, msgSearch]);
 
-  if (!activeChannel) {
+  if (channels.length === 0) {
     return (
       <div className="mx-auto max-w-3xl rounded-3xl border border-slate-200 bg-white p-8 text-center shadow-card sm:p-12">
         <MessageSquare className="mx-auto h-10 w-10 text-slate-300" />
@@ -111,23 +148,35 @@ function ChatPageInner() {
     );
   }
 
+  const targetChannelForSend =
+    activeChannel ??
+    channels.find((c) => c.id === composeTargetId) ??
+    channels[0];
+
   const pinnedMessages = messages.filter(
-    (m) => m.channelId === activeChannel.id && m.isPinned
+    (m) =>
+      (isAllMode
+        ? channels.some((c) => c.id === m.channelId)
+        : m.channelId === activeChannel?.id) && m.isPinned
   );
 
   const sharedFiles = messages.filter(
-    (m) => m.channelId === activeChannel.id && m.attachment
+    (m) =>
+      (isAllMode
+        ? channels.some((c) => c.id === m.channelId)
+        : m.channelId === activeChannel?.id) && m.attachment
   );
 
-  const linkedTasks = tasks.filter(
-    (t) =>
-      t.id === activeChannel.taskId ||
-      channelMessages.some((m) => m.linkedTaskId === t.id)
+  const linkedTasks = tasks.filter((t) =>
+    isAllMode
+      ? visibleMessages.some((m) => m.linkedTaskId === t.id)
+      : t.id === activeChannel?.taskId ||
+        visibleMessages.some((m) => m.linkedTaskId === t.id)
   );
 
-  const channelMembers = members.filter((m) =>
-    activeChannel.memberIds.includes(m.id)
-  );
+  const channelMembers = activeChannel
+    ? members.filter((m) => activeChannel.memberIds.includes(m.id))
+    : members;
 
   const filteredChannels = channels.filter((c) =>
     c.name.toLowerCase().includes(channelSearch.trim().toLowerCase())
@@ -135,7 +184,7 @@ function ChatPageInner() {
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeChannel) return;
+    if (!targetChannelForSend) return;
     if (!draft.trim() && !attachFile) return;
 
     setSending(true);
@@ -143,7 +192,7 @@ function ChatPageInner() {
     if (attachFile) {
       const uploaded = await uploadBinaryToStorage(
         attachFile,
-        `chat/${activeChannel.departmentId || activeChannel.id}`
+        `chat/${targetChannelForSend.departmentId || targetChannelForSend.id}`
       );
       const lower = attachFile.name.toLowerCase();
       attachment = {
@@ -168,7 +217,7 @@ function ChatPageInner() {
       };
     }
 
-    sendMessage(activeChannel.id, draft, attachment, replyTo?.id);
+    sendMessage(targetChannelForSend.id, draft, attachment, replyTo?.id);
     setDraft("");
     setAttachFile(null);
     if (fileInputRef.current) fileInputRef.current.value = "";
@@ -227,11 +276,11 @@ function ChatPageInner() {
       <div>
         <h3 className="flex items-center gap-1.5 text-xs font-bold text-slate-500">
           <FileText className="h-3.5 w-3.5" />
-          <span>ไฟล์ที่แชร์ในห้อง ({sharedFiles.length})</span>
+          <span>ไฟล์ที่แชร์ ({sharedFiles.length})</span>
         </h3>
         <div className="mt-2 space-y-2">
           {sharedFiles.length === 0 ? (
-            <p className="text-xs text-slate-400">ยังไม่มีไฟล์ในห้องนี้</p>
+            <p className="text-xs text-slate-400">ยังไม่มีไฟล์ในแชท</p>
           ) : (
             sharedFiles.map((sm) => (
               <div
@@ -299,15 +348,11 @@ function ChatPageInner() {
 
   return (
     <div className="mx-auto flex h-[calc(100dvh-10.2rem)] max-w-[1440px] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-card sm:rounded-3xl md:h-[calc(100dvh-7.5rem)]">
-      {/* Column 1: Channel List */}
-      <div
-        className={`${
-          mobileShowChat ? "hidden md:flex" : "flex w-full"
-        } shrink-0 flex-col border-r border-slate-200 bg-slate-50/60 md:w-72`}
-      >
+      {/* Column 1: Desktop Channel List */}
+      <div className="hidden w-72 shrink-0 flex-col border-r border-slate-200 bg-slate-50/60 md:flex">
         <div className="border-b border-slate-200 p-4">
           <h1 className="text-base font-bold text-slate-900">ห้องแชททีมและงาน</h1>
-          <p className="text-xs text-slate-500">เลือกห้องเพื่อพูดคุยและส่งไฟล์</p>
+          <p className="text-xs text-slate-500">เลือกดูทั้งหมดหรือเฉพาะห้อง</p>
           <div className="relative mt-3">
             <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
             <input
@@ -320,6 +365,22 @@ function ChatPageInner() {
         </div>
 
         <div className="flex-1 space-y-5 overflow-y-auto p-3">
+          {/* All Messages Option */}
+          <button
+            type="button"
+            onClick={() => setActiveChannelId("all")}
+            className={`flex w-full items-center justify-between gap-2 rounded-2xl px-3.5 py-2.5 text-left text-sm font-bold transition ${
+              isAllMode
+                ? "bg-[#1E3A8A] text-white shadow-xs"
+                : "border border-slate-200/80 bg-white text-slate-800 hover:bg-slate-100"
+            }`}
+          >
+            <span className="flex items-center gap-2">
+              <MessageSquare className="h-4 w-4" />
+              <span>แชททั้งหมด ({messages.length})</span>
+            </span>
+          </button>
+
           {[
             { kind: "department", title: "แชทประจำกลุ่ม" },
             { kind: "task", title: "แชทเฉพาะงาน" },
@@ -335,17 +396,14 @@ function ChatPageInner() {
                 </p>
                 <div className="space-y-1">
                   {list.map((ch) => {
-                    const active = ch.id === activeChannel.id;
+                    const active = ch.id === activeChannelId;
                     const chMsgs = messages.filter((m) => m.channelId === ch.id);
                     const lastMsg = chMsgs[chMsgs.length - 1];
                     return (
                       <button
                         key={ch.id}
                         type="button"
-                        onClick={() => {
-                          setActiveChannelId(ch.id);
-                          setMobileShowChat(true);
-                        }}
+                        onClick={() => setActiveChannelId(ch.id)}
                         className={`flex w-full items-center justify-between gap-2 rounded-2xl px-3 py-2.5 text-left transition ${
                           active
                             ? "bg-[#1E3A8A] text-white shadow-xs"
@@ -394,35 +452,25 @@ function ChatPageInner() {
         </div>
       </div>
 
-      {/* Column 2: Chat Stream */}
-      <div
-        className={`${
-          mobileShowChat ? "flex" : "hidden md:flex"
-        } relative min-w-0 flex-1 flex-col bg-white`}
-      >
-        {/* Channel Header */}
+      {/* Column 2: Chat Stream (Always visible automatically on both Desktop & Mobile!) */}
+      <div className="relative flex min-w-0 flex-1 flex-col bg-white">
+        {/* Header + Mobile Horizontal Quick Channel Pills */}
         <div className="border-b border-slate-200 px-3 py-3 sm:px-5">
           <div className="flex items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => setMobileShowChat(false)}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-600 md:hidden"
-                aria-label="กลับรายการห้องแชท"
-              >
-                <ArrowLeft className="h-4 w-4" />
-              </button>
-              <div className="min-w-0">
-                <h2 className="truncate text-sm font-bold text-slate-900 sm:text-base">
-                  #{activeChannel.name}
-                </h2>
-                <p className="truncate text-xs text-slate-500">
-                  {channelMembers.length} สมาชิก · {activeChannel.description}
-                </p>
-              </div>
+            <div className="min-w-0">
+              <h2 className="truncate text-sm font-bold text-slate-900 sm:text-base">
+                {isAllMode
+                  ? `แชททีมทั้งหมด (${visibleMessages.length} ข้อความ)`
+                  : `#${activeChannel?.name}`}
+              </h2>
+              <p className="truncate text-xs text-slate-500">
+                {isAllMode
+                  ? `รวมข้อความจากทุกกลุ่มและทุกงานอัตโนมัติ (${channels.length} ห้อง)`
+                  : `${channelMembers.length} สมาชิก · ${activeChannel?.description ?? ""}`}
+              </p>
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex shrink-0 items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => setShowMsgSearch((v) => !v)}
@@ -447,6 +495,38 @@ function ChatPageInner() {
             </div>
           </div>
 
+          {/* Mobile Quick Channel Filter Pills (1-tap switch, no extra screen) */}
+          <div className="mt-2.5 flex items-center gap-1.5 overflow-x-auto pb-0.5 md:hidden">
+            <button
+              type="button"
+              onClick={() => setActiveChannelId("all")}
+              className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold transition ${
+                isAllMode
+                  ? "bg-[#1E3A8A] text-white"
+                  : "border border-slate-200 bg-slate-50 text-slate-600"
+              }`}
+            >
+              ทั้งหมด
+            </button>
+            {channels.map((ch) => {
+              const active = ch.id === activeChannelId;
+              return (
+                <button
+                  key={ch.id}
+                  type="button"
+                  onClick={() => setActiveChannelId(ch.id)}
+                  className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold transition ${
+                    active
+                      ? "bg-[#1E3A8A] text-white"
+                      : "border border-slate-200 bg-slate-50 text-slate-600"
+                  }`}
+                >
+                  #{ch.name}
+                </button>
+              );
+            })}
+          </div>
+
           {showMsgSearch && (
             <div className="mt-2.5 flex items-center gap-2 border-t border-slate-100 pt-2.5">
               <Search className="h-4 w-4 text-slate-400" />
@@ -454,7 +534,7 @@ function ChatPageInner() {
                 autoFocus
                 value={msgSearch}
                 onChange={(e) => setMsgSearch(e.target.value)}
-                placeholder="ค้นหาข้อความในห้องนี้..."
+                placeholder="ค้นหาข้อความหรือชื่อไฟล์..."
                 className="flex-1 bg-transparent text-sm outline-none"
               />
               {msgSearch && (
@@ -474,7 +554,9 @@ function ChatPageInner() {
         {showInfoDrawer && (
           <div className="absolute inset-0 z-20 flex flex-col bg-white p-4 xl:hidden">
             <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
-              <p className="text-sm font-bold text-slate-900">ข้อมูลห้อง #{activeChannel.name}</p>
+              <p className="text-sm font-bold text-slate-900">
+                {isAllMode ? "ข้อมูลแชททีมทั้งหมด" : `ข้อมูลห้อง #${activeChannel?.name}`}
+              </p>
               <button
                 type="button"
                 onClick={() => setShowInfoDrawer(false)}
@@ -489,19 +571,20 @@ function ChatPageInner() {
 
         {/* Messages */}
         <div className="flex-1 space-y-4 overflow-y-auto p-3.5 sm:p-5">
-          {channelMessages.length === 0 ? (
+          {visibleMessages.length === 0 ? (
             <div className="flex h-full flex-col items-center justify-center text-center">
               <MessageSquare className="h-10 w-10 text-slate-300" />
               <p className="mt-2 text-sm font-bold text-slate-700">
-                ยังไม่มีข้อความในห้องนี้
+                ยังไม่มีข้อความในห้องแชท
               </p>
               <p className="mt-0.5 text-xs text-slate-400">
-                เริ่มต้นพิมพ์ข้อความหรือแนบไฟล์ให้ทีมได้เลย
+                พิมพ์ข้อความหรือแนบไฟล์ด้านล่างเพื่อเริ่มคุยกับทีมได้ทันที
               </p>
             </div>
           ) : (
-            channelMessages.map((msg) => {
+            visibleMessages.map((msg) => {
               const sender = members.find((m) => m.id === msg.senderId);
+              const msgChannel = channels.find((c) => c.id === msg.channelId);
               const isMe = msg.senderId === currentUser.id;
               const parent = msg.replyToId
                 ? messages.find((x) => x.id === msg.replyToId)
@@ -537,6 +620,15 @@ function ChatPageInner() {
                       <span className="font-bold text-slate-900">
                         {isMe ? "คุณ" : sender?.name ?? "สมาชิก"}
                       </span>
+                      {isAllMode && msgChannel && (
+                        <button
+                          type="button"
+                          onClick={() => setActiveChannelId(msgChannel.id)}
+                          className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600 hover:bg-blue-50 hover:text-[#1E3A8A]"
+                        >
+                          #{msgChannel.name}
+                        </button>
+                      )}
                       <span className="text-slate-400">{msg.timestamp}</span>
                       {msg.isPinned && (
                         <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700">
@@ -665,6 +757,23 @@ function ChatPageInner() {
           onSubmit={handleSend}
           className="border-t border-slate-200 bg-slate-50/70 p-3 sm:p-3.5"
         >
+          {isAllMode && channels.length > 1 && (
+            <div className="mb-2 flex items-center gap-2 text-xs text-slate-600">
+              <span className="shrink-0 font-semibold">ส่งเข้าห้อง:</span>
+              <select
+                value={targetChannelForSend?.id ?? ""}
+                onChange={(e) => setComposeTargetId(e.target.value)}
+                className="rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-semibold text-slate-800 outline-none"
+              >
+                {channels.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    #{c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
           {replyTo && (
             <div className="mb-2 flex items-center justify-between rounded-xl bg-blue-50 px-3 py-1.5 text-xs text-blue-700">
               <span className="truncate">
@@ -718,7 +827,7 @@ function ChatPageInner() {
             <input
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
-              placeholder={`พิมพ์ข้อความใน #${activeChannel.name}...`}
+              placeholder={`พิมพ์ข้อความใน #${targetChannelForSend?.name ?? "แชท"}...`}
               className="min-w-0 flex-1 rounded-full border border-slate-200 bg-white px-4 py-2.5 text-base outline-none focus:border-[#1E3A8A] sm:text-sm"
             />
             <button
@@ -744,12 +853,22 @@ function ChatPageInner() {
         initialTitle={taskFromMsg ? taskFromMsg.content.slice(0, 60) : ""}
         initialDescription={
           taskFromMsg
-            ? `สร้างจากข้อความใน #${activeChannel.name}: "${taskFromMsg.content}"`
+            ? `สร้างจากข้อความใน #${
+                channels.find((c) => c.id === taskFromMsg.channelId)?.name ?? "แชท"
+              }: "${taskFromMsg.content}"`
             : ""
         }
-        initialDepartmentId={activeChannel.departmentId}
+        initialDepartmentId={
+          taskFromMsg
+            ? channels.find((c) => c.id === taskFromMsg.channelId)?.departmentId
+            : activeChannel?.departmentId
+        }
         sourceMessageId={taskFromMsg?.id}
-        sourceChannelName={`#${activeChannel.name}`}
+        sourceChannelName={`#${
+          (taskFromMsg
+            ? channels.find((c) => c.id === taskFromMsg.channelId)?.name
+            : activeChannel?.name) ?? "แชท"
+        }`}
         onCreated={(id) => setSelectedTaskId(id)}
       />
 
