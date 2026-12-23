@@ -1,30 +1,44 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
+  ArrowRight,
   Check,
   CheckSquare,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Edit3,
   FileText,
-  FolderKanban,
+  FolderOpen,
+  History,
   KeyRound,
   LogIn,
   MessageSquare,
+  MoreHorizontal,
+  Paperclip,
+  Pin,
   Plus,
   RefreshCw,
+  Search,
+  Send,
+  Star,
   Trash2,
+  Upload,
   UserMinus,
   UserPlus,
   Users,
   X,
 } from "lucide-react";
 import { useWorkspace } from "@/context/WorkspaceContext";
-import { calcTaskProgress, getStatusStyle } from "@/lib/utils";
+import { calcTaskProgress, formatThaiShortDate, getStatusStyle } from "@/lib/utils";
 import { TaskModal } from "@/components/TaskModal";
+import { CreateTaskModal } from "@/components/CreateTaskModal";
+import { TaskStatus, WorkspaceFile } from "@/types/workspace";
 
 const CATEGORY_PRESETS = [
+  "กลุ่มงานวิชา",
   "งานมหาวิทยาลัย",
   "งานบริษัท / ฝึกงาน",
   "โปรเจกต์ทีม / กิจกรรม",
@@ -32,6 +46,7 @@ const CATEGORY_PRESETS = [
 ];
 
 const COLOR_PRESETS = [
+  "#4F86F7",
   "#2563EB",
   "#4F46E5",
   "#7C3AED",
@@ -39,8 +54,137 @@ const COLOR_PRESETS = [
   "#0F766E",
   "#D97706",
   "#DC2626",
-  "#0891B2",
 ];
+
+const NEXT_STATUS_ACTION: Record<
+  TaskStatus,
+  { label: string; next: TaskStatus } | null
+> = {
+  "To Do": { label: "เริ่มทำงาน", next: "In Progress" },
+  "In Progress": { label: "ส่งตรวจงาน", next: "Pending Review" },
+  "Revision Required": { label: "ส่งแก้แล้ว", next: "Pending Review" },
+  "Pending Review": { label: "ปิดงานเสร็จ", next: "Completed" },
+  "On Hold": { label: "กลับมาทำต่อ", next: "In Progress" },
+  Completed: null,
+};
+
+function EmptyTasksIllustration() {
+  return (
+    <svg
+      viewBox="0 0 96 96"
+      fill="none"
+      className="mx-auto h-20 w-20"
+      aria-hidden="true"
+    >
+      <rect
+        x="24"
+        y="18"
+        width="44"
+        height="58"
+        rx="8"
+        fill="#E2E8F0"
+        stroke="#64748B"
+        strokeWidth="2.5"
+      />
+      <rect
+        x="36"
+        y="12"
+        width="20"
+        height="10"
+        rx="4"
+        fill="#CBD5E1"
+        stroke="#64748B"
+        strokeWidth="2.5"
+      />
+      <path
+        d="M33 36L37 40L44 33"
+        stroke="#3B82F6"
+        strokeWidth="2.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <line
+        x1="49"
+        y1="37"
+        x2="59"
+        y2="37"
+        stroke="#64748B"
+        strokeWidth="2.5"
+        strokeLinecap="round"
+      />
+      <path
+        d="M33 49L37 53L44 46"
+        stroke="#3B82F6"
+        strokeWidth="2.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <line
+        x1="49"
+        y1="50"
+        x2="59"
+        y2="50"
+        stroke="#64748B"
+        strokeWidth="2.5"
+        strokeLinecap="round"
+      />
+      <path
+        d="M33 62L37 66L44 59"
+        stroke="#3B82F6"
+        strokeWidth="2.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <line
+        x1="49"
+        y1="63"
+        x2="59"
+        y2="63"
+        stroke="#64748B"
+        strokeWidth="2.5"
+        strokeLinecap="round"
+      />
+      <path
+        d="M77 24L83 20M78 32L86 32"
+        stroke="#3B82F6"
+        strokeWidth="2.5"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+function EmptyFolderIllustration() {
+  return (
+    <svg
+      viewBox="0 0 96 96"
+      fill="none"
+      className="mx-auto h-20 w-20"
+      aria-hidden="true"
+    >
+      <path
+        d="M18 30C18 25.5817 21.5817 22 26 22H40L46 29H70C74.4183 29 78 32.5817 78 37V66C78 70.4183 74.4183 74 70 74H26C21.5817 74 18 70.4183 18 66V30Z"
+        fill="#BFDBFE"
+        stroke="#64748B"
+        strokeWidth="2.5"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M18 40C18 36.6863 20.6863 34 24 34H72C75.3137 34 78 36.6863 78 40V66C78 70.4183 74.4183 74 70 74H26C21.5817 74 18 70.4183 18 66V40Z"
+        fill="#93C5FD"
+        stroke="#64748B"
+        strokeWidth="2.5"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M79 25L85 21M80 33L88 33"
+        stroke="#3B82F6"
+        strokeWidth="2.5"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
 
 export default function WorkGroupsPage() {
   const {
@@ -49,6 +193,7 @@ export default function WorkGroupsPage() {
     tasks,
     files,
     channels,
+    messages,
     currentUser,
     addDepartment,
     updateDepartment,
@@ -56,21 +201,38 @@ export default function WorkGroupsPage() {
     toggleDepartmentMember,
     joinDepartmentByCode,
     regenerateJoinCode,
+    updateTaskStatus,
+    uploadFile,
+    uploadFileVersion,
+    sendMessage,
+    togglePinMessage,
   } = useWorkspace();
 
   const [activeDeptId, setActiveDeptId] = useState(departments[0]?.id ?? "");
-  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [viewMode, setViewMode] = useState<"hub" | "directory">("hub");
+  const [activeTab, setActiveTab] = useState<"tasks" | "chat" | "files">("tasks");
+  const [favoriteIds, setFavoriteIds] = useState<string[]>([]);
 
+  // Panels & Modals
+  const [showGroupSearch, setShowGroupSearch] = useState(false);
+  const [groupSearch, setGroupSearch] = useState("");
+  const [showMembersPanel, setShowMembersPanel] = useState(false);
+  const [showMoreMenu, setShowMoreMenu] = useState(false);
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [createTaskOpen, setCreateTaskOpen] = useState(false);
+  const [uploadOpen, setUploadOpen] = useState(false);
+
+  // Create / Edit Group modal
   const [showAdd, setShowAdd] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
-
   const [formName, setFormName] = useState("");
   const [formShort, setFormShort] = useState("");
   const [formDesc, setFormDesc] = useState("");
-  const [formCategory, setFormCategory] = useState("งานมหาวิทยาลัย");
-  const [formColor, setFormColor] = useState("#2563EB");
+  const [formCategory, setFormCategory] = useState("กลุ่มงานวิชา");
+  const [formColor, setFormColor] = useState("#4F86F7");
   const [formMemberIds, setFormMemberIds] = useState<string[]>([]);
 
+  // Join by code modal
   const [showJoinModal, setShowJoinModal] = useState(false);
   const [joinCodeInput, setJoinCodeInput] = useState("");
   const [joinFeedback, setJoinFeedback] = useState<{
@@ -79,19 +241,62 @@ export default function WorkGroupsPage() {
   } | null>(null);
   const [joining, setJoining] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
-  const [showMemberPicker, setShowMemberPicker] = useState(false);
+
+  // Quick Upload File state
+  const [fileNameInput, setFileNameInput] = useState("");
+  const [fileTypeInput, setFileTypeInput] =
+    useState<WorkspaceFile["fileType"]>("pdf");
+  const [fileDescInput, setFileDescInput] = useState("");
+
+  // Inline Group Chat state
+  const [chatDraft, setChatDraft] = useState("");
+  const [chatAttach, setChatAttach] = useState("");
+  const [showChatAttach, setShowChatAttach] = useState(false);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem("workspace_fav_groups");
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) setFavoriteIds(parsed);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  useEffect(() => {
+    if ((!activeDeptId || !departments.some((d) => d.id === activeDeptId)) && departments[0]) {
+      setActiveDeptId(departments[0].id);
+    }
+  }, [departments, activeDeptId]);
 
   const activeDept =
     departments.find((d) => d.id === activeDeptId) ?? departments[0] ?? null;
+
+  const toggleFavorite = (deptId: string) => {
+    setFavoriteIds((prev) => {
+      const next = prev.includes(deptId)
+        ? prev.filter((id) => id !== deptId)
+        : [...prev, deptId];
+      try {
+        localStorage.setItem("workspace_fav_groups", JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
 
   const openCreateForm = () => {
     setEditingId(null);
     setFormName("");
     setFormShort("");
     setFormDesc("");
-    setFormCategory("งานมหาวิทยาลัย");
-    setFormColor("#2563EB");
+    setFormCategory("กลุ่มงานวิชา");
+    setFormColor("#4F86F7");
     setFormMemberIds([currentUser.id]);
+    setShowMoreMenu(false);
     setShowAdd(true);
   };
 
@@ -109,8 +314,9 @@ export default function WorkGroupsPage() {
     setFormShort(activeDept.shortName);
     setFormDesc(activeDept.description);
     setFormCategory(activeDept.category ?? "ทั่วไป");
-    setFormColor(activeDept.color || "#2563EB");
+    setFormColor(activeDept.color || "#4F86F7");
     setFormMemberIds(currentMemberIds);
+    setShowMoreMenu(false);
     setShowAdd(true);
   };
 
@@ -120,7 +326,7 @@ export default function WorkGroupsPage() {
     );
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSaveGroup = (e: React.FormEvent) => {
     e.preventDefault();
     if (!formName.trim()) return;
     if (editingId) {
@@ -143,13 +349,15 @@ export default function WorkGroupsPage() {
         formMemberIds
       );
       setActiveDeptId(created.id);
+      setViewMode("hub");
     }
     setShowAdd(false);
     setEditingId(null);
   };
 
-  const handleDelete = () => {
+  const handleDeleteGroup = () => {
     if (!activeDept) return;
+    setShowMoreMenu(false);
     const count = tasks.filter((t) => t.departmentId === activeDept.id).length;
     const ok = window.confirm(
       count > 0
@@ -171,6 +379,8 @@ export default function WorkGroupsPage() {
     if (res.ok && res.deptId) {
       setActiveDeptId(res.deptId);
       setJoinCodeInput("");
+      setViewMode("hub");
+      setShowJoinModal(false);
     }
     setJoining(false);
   };
@@ -185,597 +395,1304 @@ export default function WorkGroupsPage() {
     }
   };
 
+  const handleUploadGroupFile = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeDept || !fileNameInput.trim()) return;
+    uploadFile(
+      fileNameInput.trim(),
+      "06. Projects",
+      fileTypeInput,
+      activeDept.id,
+      fileDescInput.trim() || `ไฟล์ในกลุ่ม ${activeDept.name}`
+    );
+    setFileNameInput("");
+    setFileDescInput("");
+    setUploadOpen(false);
+  };
+
+  const q = groupSearch.trim().toLowerCase();
+
+  const deptMembers = useMemo(() => {
+    if (!activeDept) return [];
+    return members.filter(
+      (m) =>
+        m.departmentIds.includes(activeDept.id) ||
+        m.primaryDepartmentId === activeDept.id
+    );
+  }, [activeDept, members]);
+
+  const deptTasks = useMemo(() => {
+    if (!activeDept) return [];
+    return tasks.filter((t) => {
+      if (t.departmentId !== activeDept.id) return false;
+      if (!q) return true;
+      return (
+        t.title.toLowerCase().includes(q) ||
+        t.code.toLowerCase().includes(q) ||
+        t.description.toLowerCase().includes(q)
+      );
+    });
+  }, [activeDept, tasks, q]);
+
+  const deptFiles = useMemo(() => {
+    if (!activeDept) return [];
+    return files.filter((f) => {
+      if (f.departmentId !== activeDept.id) return false;
+      if (!q) return true;
+      return (
+        f.name.toLowerCase().includes(q) ||
+        f.description.toLowerCase().includes(q)
+      );
+    });
+  }, [activeDept, files, q]);
+
+  const deptChannel = useMemo(() => {
+    if (!activeDept) return null;
+    return (
+      channels.find(
+        (c) => c.kind === "department" && c.departmentId === activeDept.id
+      ) ?? null
+    );
+  }, [activeDept, channels]);
+
+  const deptMessages = useMemo(() => {
+    if (!deptChannel) return [];
+    return messages.filter((m) => {
+      if (m.channelId !== deptChannel.id) return false;
+      if (!q) return true;
+      return m.content.toLowerCase().includes(q);
+    });
+  }, [deptChannel, messages, q]);
+
+  const handleSendGroupChat = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!deptChannel) return;
+    if (!chatDraft.trim() && !chatAttach.trim()) return;
+    sendMessage(
+      deptChannel.id,
+      chatDraft,
+      chatAttach.trim()
+        ? { name: chatAttach.trim(), size: "1.2 MB", type: "pdf" }
+        : undefined
+    );
+    setChatDraft("");
+    setChatAttach("");
+    setShowChatAttach(false);
+  };
+
+  // Shared Create/Edit & Join Modals
+  const renderModals = () => (
+    <>
+      {/* Create / Edit Group Modal */}
+      {showAdd && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-xs">
+          <form
+            onSubmit={handleSaveGroup}
+            className="w-full max-w-xl space-y-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-bold text-slate-900">
+                {editingId ? "แก้ไขข้อมูลกลุ่มงาน" : "สร้างกลุ่มงานใหม่"}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowAdd(false)}
+                className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                ประเภทกลุ่มงาน
+              </label>
+              <div className="flex flex-wrap gap-1.5">
+                {CATEGORY_PRESETS.map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setFormCategory(cat)}
+                    className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${
+                      formCategory === cat
+                        ? "border-[#1E3A8A] bg-blue-50 text-[#1E3A8A]"
+                        : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-white"
+                    }`}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-xs font-bold text-slate-700">
+                  ชื่อกลุ่ม *
+                </label>
+                <input
+                  required
+                  autoFocus
+                  value={formName}
+                  onChange={(e) => setFormName(e.target.value)}
+                  placeholder="เช่น DX 210, ทีมการตลาด"
+                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-[#1E3A8A]"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">
+                  ตัวย่อ
+                </label>
+                <input
+                  maxLength={5}
+                  value={formShort}
+                  onChange={(e) => setFormShort(e.target.value)}
+                  placeholder="DX210"
+                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm uppercase outline-none focus:border-[#1E3A8A]"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-bold text-slate-700">
+                คำอธิบายกลุ่ม (ไม่บังคับ)
+              </label>
+              <input
+                value={formDesc}
+                onChange={(e) => setFormDesc(e.target.value)}
+                placeholder="รายละเอียดหรือเป้าหมายของกลุ่มนี้"
+                className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-[#1E3A8A]"
+              />
+            </div>
+
+            {members.length > 1 && (
+              <div>
+                <p className="mb-1.5 text-xs font-bold text-slate-700">
+                  สมาชิกในกลุ่ม ({formMemberIds.length} คน)
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {members.map((m) => {
+                    const selected = formMemberIds.includes(m.id);
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => toggleFormMember(m.id)}
+                        className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition ${
+                          selected
+                            ? "border-[#1E3A8A] bg-blue-50 text-[#1E3A8A]"
+                            : "border-slate-200 bg-white text-slate-600"
+                        }`}
+                      >
+                        <span>{m.name}</span>
+                        {selected && <Check className="h-3 w-3" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-semibold text-slate-600">สีกลุ่ม:</span>
+                {COLOR_PRESETS.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    onClick={() => setFormColor(c)}
+                    className={`h-6 w-6 rounded-full border-2 transition ${
+                      formColor === c
+                        ? "scale-110 border-slate-900"
+                        : "border-transparent"
+                    }`}
+                    style={{ backgroundColor: c }}
+                  />
+                ))}
+              </div>
+
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowAdd(false)}
+                  className="rounded-full border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600"
+                >
+                  ยกเลิก
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-full bg-[#1E3A8A] px-5 py-2 text-xs font-semibold text-white hover:bg-blue-800"
+                >
+                  {editingId ? "บันทึกการแก้ไข" : "สร้างกลุ่ม"}
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Join Group by Code Modal */}
+      {showJoinModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-xs">
+          <form
+            onSubmit={handleJoinSubmit}
+            className="w-full max-w-md space-y-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
+                <KeyRound className="h-4 w-4 text-[#1E3A8A]" />
+                <span>เข้าร่วมกลุ่มด้วยรหัสเชิญ</span>
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowJoinModal(false)}
+                className="rounded-xl p-1 text-slate-400 hover:bg-slate-100"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-500">
+              กรอกรหัสเชิญ (เช่น TEAM-A7K9P) ที่ได้รับจากผู้สร้างกลุ่มเพื่อเข้าร่วมงานและแชทของกลุ่มนี้
+            </p>
+            <input
+              required
+              autoFocus
+              value={joinCodeInput}
+              onChange={(e) => setJoinCodeInput(e.target.value)}
+              placeholder="กรอกรหัสเชิญ เช่น TEAM-A7K9P"
+              className="w-full rounded-xl border border-slate-200 px-4 py-2.5 font-mono text-sm uppercase outline-none focus:border-[#1E3A8A]"
+            />
+            {joinFeedback && (
+              <p
+                className={`text-xs font-semibold ${
+                  joinFeedback.ok ? "text-emerald-700" : "text-rose-600"
+                }`}
+              >
+                {joinFeedback.message}
+              </p>
+            )}
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowJoinModal(false)}
+                className="rounded-full border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600"
+              >
+                ปิด
+              </button>
+              <button
+                type="submit"
+                disabled={joining}
+                className="rounded-full bg-[#1E3A8A] px-5 py-2 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-60"
+              >
+                {joining ? "กำลังตรวจสอบ..." : "เข้าร่วมกลุ่ม"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Upload File to Group Modal */}
+      {uploadOpen && activeDept && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-xs">
+          <form
+            onSubmit={handleUploadGroupFile}
+            className="w-full max-w-md space-y-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
+                <Upload className="h-4 w-4 text-emerald-600" />
+                <span>อัปโหลดไฟล์เข้ากลุ่ม {activeDept.name}</span>
+              </h2>
+              <button
+                type="button"
+                onClick={() => setUploadOpen(false)}
+                className="rounded-xl p-1 text-slate-400 hover:bg-slate-100"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-bold text-slate-700">
+                ชื่อไฟล์ *
+              </label>
+              <input
+                required
+                autoFocus
+                value={fileNameInput}
+                onChange={(e) => setFileNameInput(e.target.value)}
+                placeholder="เช่น Project_Presentation_V1.pdf"
+                className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-[#1E3A8A]"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-bold text-slate-700">
+                ประเภทไฟล์
+              </label>
+              <select
+                value={fileTypeInput}
+                onChange={(e) =>
+                  setFileTypeInput(e.target.value as WorkspaceFile["fileType"])
+                }
+                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm outline-none"
+              >
+                <option value="pdf">PDF (.pdf)</option>
+                <option value="docx">Word (.docx)</option>
+                <option value="xlsx">Excel (.xlsx)</option>
+                <option value="png">Image (.png)</option>
+                <option value="figma">Design (.fig)</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-bold text-slate-700">
+                คำอธิบายไฟล์ (ไม่บังคับ)
+              </label>
+              <input
+                value={fileDescInput}
+                onChange={(e) => setFileDescInput(e.target.value)}
+                placeholder="โน้ตสั้นๆ เกี่ยวกับไฟล์นี้"
+                className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-[#1E3A8A]"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setUploadOpen(false)}
+                className="rounded-full border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600"
+              >
+                ยกเลิก
+              </button>
+              <button
+                type="submit"
+                className="rounded-full bg-[#1E3A8A] px-5 py-2 text-xs font-semibold text-white hover:bg-blue-800"
+              >
+                อัปโหลดไฟล์
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </>
+  );
+
+  // Empty State (No Groups yet)
   if (!activeDept) {
     return (
-      <div className="mx-auto max-w-4xl space-y-4 rounded-2xl border border-slate-200 bg-white p-10 text-center">
-        <p className="text-base font-bold text-slate-800">
-          ยังไม่มีกลุ่มงานในพื้นที่ทำงาน
-        </p>
-        <p className="text-sm text-slate-500">
-          สร้างกลุ่มงานของคุณเองหรือใช้รหัสเข้าร่วมกลุ่มกับเพื่อนและทีมงานได้ทันที
-        </p>
-        <div className="flex flex-wrap justify-center gap-3">
-          <button
-            onClick={() => setShowJoinModal(true)}
-            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700"
-          >
-            <KeyRound className="h-4 w-4" />
-            <span>เข้าร่วมกลุ่มด้วยรหัส</span>
-          </button>
-          <button
-            onClick={openCreateForm}
-            className="inline-flex items-center gap-2 rounded-xl bg-[#1E3A8A] px-5 py-2.5 text-sm font-semibold text-white"
-          >
-            <Plus className="h-4 w-4" />
-            <span>สร้างกลุ่มงานแรก</span>
-          </button>
+      <div className="mx-auto max-w-4xl space-y-5">
+        <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-card sm:p-12">
+          <EmptyFolderIllustration />
+          <h1 className="mt-4 text-xl font-bold text-slate-900">
+            ยังไม่มีกลุ่มงานในพื้นที่ของคุณ
+          </h1>
+          <p className="mx-auto mt-1.5 max-w-md text-sm text-slate-500">
+            สร้างกลุ่มงานสำหรับวิชาเรียน ทีมบริษัท หรือโปรเจกต์ของคุณเอง หรือใช้รหัสเชิญเข้าร่วมกลุ่มกับทีมได้เลย
+          </p>
+          <div className="mt-6 flex flex-wrap justify-center gap-3">
+            <button
+              onClick={() => {
+                setJoinFeedback(null);
+                setShowJoinModal(true);
+              }}
+              className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <KeyRound className="h-4 w-4" />
+              <span>เข้าร่วมด้วยรหัสกลุ่ม</span>
+            </button>
+            <button
+              onClick={openCreateForm}
+              className="inline-flex items-center gap-2 rounded-full bg-[#1E3A8A] px-6 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-blue-800"
+            >
+              <Plus className="h-4 w-4" />
+              <span>สร้างกลุ่มแรก</span>
+            </button>
+          </div>
         </div>
+        {renderModals()}
       </div>
     );
   }
 
-  const deptMembers = members.filter(
-    (m) =>
-      m.departmentIds.includes(activeDept.id) ||
-      m.primaryDepartmentId === activeDept.id
-  );
-  const amIMember = deptMembers.some((m) => m.id === currentUser.id);
-  const deptTasks = tasks.filter((t) => t.departmentId === activeDept.id);
-  const deptFiles = files.filter((f) => f.departmentId === activeDept.id);
-  const deptChannel = channels.find(
-    (c) => c.kind === "department" && c.departmentId === activeDept.id
-  );
+  // Group Directory View (Triggered by clicking "<" back chevron or switching groups)
+  if (viewMode === "directory") {
+    return (
+      <div className="mx-auto max-w-6xl space-y-5">
+        <div className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-card sm:flex-row sm:items-center">
+          <div>
+            <h1 className="text-xl font-bold text-slate-900">
+              กลุ่มงานและทีมของคุณ ({departments.length})
+            </h1>
+            <p className="text-sm text-slate-500">
+              เลือกกลุ่มที่ต้องการเปิดดู หรือสร้างกลุ่มใหม่และเข้าร่วมด้วยรหัสเชิญ
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2.5">
+            <button
+              onClick={() => {
+                setJoinFeedback(null);
+                setShowJoinModal(true);
+              }}
+              className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <LogIn className="h-4 w-4 text-blue-600" />
+              <span>เข้าร่วมด้วยรหัส</span>
+            </button>
+            <button
+              onClick={openCreateForm}
+              className="inline-flex items-center gap-2 rounded-full bg-[#1E3A8A] px-5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-blue-800"
+            >
+              <Plus className="h-4 w-4" />
+              <span>สร้างกลุ่มใหม่</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {departments.map((d) => {
+            const countTasks = tasks.filter((t) => t.departmentId === d.id).length;
+            const countFiles = files.filter((f) => f.departmentId === d.id).length;
+            const countMembers = members.filter(
+              (m) =>
+                m.departmentIds.includes(d.id) ||
+                m.primaryDepartmentId === d.id
+            ).length;
+            const isFav = favoriteIds.includes(d.id);
+            const initialLetter = d.name.trim().slice(0, 1).toUpperCase() || "G";
+            return (
+              <div
+                key={d.id}
+                onClick={() => {
+                  setActiveDeptId(d.id);
+                  setViewMode("hub");
+                }}
+                className="group cursor-pointer rounded-2xl border border-slate-200 bg-white p-5 shadow-card transition hover:border-blue-300 hover:shadow-md"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <span
+                      className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-base font-bold text-white shadow-xs"
+                      style={{ backgroundColor: d.color || "#4F86F7" }}
+                    >
+                      {initialLetter}
+                    </span>
+                    <div>
+                      <p className="text-base font-bold text-slate-900 group-hover:text-[#1E3A8A]">
+                        {d.name}
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        {countMembers} สมาชิก · {d.category || "กลุ่มงาน"}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleFavorite(d.id);
+                    }}
+                    className="rounded-lg p-1 text-slate-300 hover:bg-slate-50"
+                  >
+                    <Star
+                      className={`h-4 w-4 ${
+                        isFav ? "fill-amber-400 text-amber-400" : "text-slate-300"
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-500">
+                  <div className="flex items-center gap-3">
+                    <span>{countTasks} งาน</span>
+                    <span>{countFiles} ไฟล์</span>
+                  </div>
+                  <span className="inline-flex items-center gap-1 font-semibold text-[#1E3A8A]">
+                    เปิดกลุ่ม <ArrowRight className="h-3.5 w-3.5" />
+                  </span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {renderModals()}
+      </div>
+    );
+  }
+
+  // Main Group Workspace Hub View (Exact layout from screenshot)
+  const initialLetter = activeDept.name.trim().slice(0, 1).toUpperCase() || "G";
+  const isFav = favoriteIds.includes(activeDept.id);
+  const joinCode = activeDept.joinCode || `TEAM-${activeDept.shortName}`;
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6">
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-        <div>
-          <p className="text-xs font-semibold text-blue-600">
-            กลุ่มงานและทีมที่กำหนดเอง
-          </p>
-          <h1 className="mt-1 text-2xl font-bold text-slate-900">
-            สร้าง แก้ไขกลุ่ม และชวนทีมเข้าร่วมงาน
-          </h1>
-          <p className="text-sm text-slate-500">
-            ตั้งกลุ่มสำหรับงานมหาลัย งานบริษัท หรือโปรเจกต์ทีม แชร์รหัสเข้าร่วมให้เพื่อนหรือเพิ่มสมาชิกเข้าทีมได้ทันที
-          </p>
-        </div>
-
-        <div className="flex flex-wrap gap-2.5 self-start">
-          <button
-            onClick={() => {
-              setJoinFeedback(null);
-              setShowJoinModal((v) => !v);
-            }}
-            className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-          >
-            <LogIn className="h-4 w-4 text-blue-600" />
-            <span>เข้าร่วมกลุ่มด้วยรหัส</span>
-          </button>
-          <button
-            onClick={openCreateForm}
-            className="flex items-center gap-2 rounded-xl bg-[#1E3A8A] px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-blue-800"
-          >
-            <Plus className="h-4 w-4" />
-            <span>สร้างกลุ่ม / ทีมใหม่</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Join Group by Code Panel */}
-      {showJoinModal && (
-        <form
-          onSubmit={handleJoinSubmit}
-          className="space-y-3 rounded-2xl border border-emerald-200 bg-emerald-50/40 p-5 shadow-card"
-        >
-          <div className="flex items-center justify-between">
-            <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
-              <KeyRound className="h-4 w-4 text-emerald-700" />
-              <span>เข้าร่วมกลุ่มทีมด้วยรหัสเชิญ</span>
-            </h2>
+    <div className="mx-auto max-w-6xl space-y-5">
+      {/* Top Group Header Card */}
+      <div className="rounded-2xl border border-slate-200/90 bg-white px-4 py-3.5 shadow-card sm:px-6">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          {/* Left: Back Chevron + Circular Avatar + Name + Star + Subtitle */}
+          <div className="flex items-center gap-3">
             <button
               type="button"
-              onClick={() => setShowJoinModal(false)}
-              className="rounded-lg p-1 text-slate-400 hover:bg-white"
+              onClick={() => setViewMode("directory")}
+              title="ดูกลุ่มทั้งหมด / สลับกลุ่ม"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
             >
-              <X className="h-4 w-4" />
+              <ChevronLeft className="h-5 w-5" />
             </button>
-          </div>
-          <p className="text-xs text-slate-600">
-            กรอกรหัสเข้าร่วมกลุ่มที่ได้รับจากเพื่อนหรือหัวหน้าทีม (เช่น{" "}
-            <code className="rounded bg-white px-1.5 py-0.5 font-mono font-bold">
-              TEAM-A7K9P
-            </code>
-            ) เพื่อเข้าเป็นสมาชิกและเห็นงานในกลุ่มทันที
-          </p>
-          <div className="flex flex-wrap gap-2.5">
-            <input
-              required
-              value={joinCodeInput}
-              onChange={(e) => setJoinCodeInput(e.target.value)}
-              placeholder="กรอกรหัสเข้าร่วมกลุ่ม เช่น TEAM-A7K9P"
-              className="flex-1 rounded-xl border border-slate-200 bg-white px-4 py-2.5 font-mono text-sm uppercase outline-none focus:border-emerald-600"
-            />
-            <button
-              type="submit"
-              disabled={joining}
-              className="rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+
+            <div
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-lg font-bold text-white shadow-xs"
+              style={{ backgroundColor: activeDept.color || "#4F86F7" }}
             >
-              {joining ? "กำลังเข้าร่วม..." : "เข้าร่วมกลุ่ม"}
-            </button>
-          </div>
-          {joinFeedback && (
-            <p
-              className={`text-xs font-semibold ${
-                joinFeedback.ok ? "text-emerald-700" : "text-rose-600"
-              }`}
-            >
-              {joinFeedback.message}
-            </p>
-          )}
-        </form>
-      )}
+              {initialLetter}
+            </div>
 
-      {/* Create / Edit Group & Team Members Form */}
-      {showAdd && (
-        <form
-          onSubmit={handleSave}
-          className="space-y-4 rounded-2xl border border-blue-200 bg-white p-6 shadow-card"
-        >
-          <div className="flex items-center justify-between">
-            <h2 className="text-base font-bold text-slate-900">
-              {editingId ? "แก้ไขกลุ่มงาน & จัดการสมาชิกทีม" : "สร้างกลุ่มงานและเชิญสมาชิกเข้าทีม"}
-            </h2>
-            <button
-              type="button"
-              onClick={() => setShowAdd(false)}
-              className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
-            >
-              <X className="h-4 w-4" />
-            </button>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <h1 className="truncate text-lg font-bold text-slate-900 sm:text-xl">
+                  {activeDept.name}
+                </h1>
+                <button
+                  type="button"
+                  onClick={() => toggleFavorite(activeDept.id)}
+                  title={isFav ? "นำออกจากกลุ่มโปรด" : "ปักดาวกลุ่มโปรด"}
+                  className="rounded-lg p-1 transition hover:bg-slate-100"
+                >
+                  <Star
+                    className={`h-4 w-4 ${
+                      isFav
+                        ? "fill-amber-400 text-amber-400"
+                        : "text-slate-300 hover:text-amber-400"
+                    }`}
+                  />
+                </button>
+              </div>
+              <p className="text-xs text-slate-500">
+                {deptMembers.length} สมาชิก · {activeDept.category || "กลุ่มงาน"}
+              </p>
+            </div>
           </div>
 
-          <div className="flex flex-wrap gap-2">
-            {CATEGORY_PRESETS.map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setFormCategory(cat)}
-                className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
-                  formCategory === cat
-                    ? "border-[#1E3A8A] bg-blue-50 text-[#1E3A8A]"
-                    : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-white"
-                }`}
-              >
-                {cat}
-              </button>
-            ))}
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
-            <input
-              required
-              value={formName}
-              onChange={(e) => setFormName(e.target.value)}
-              placeholder="ชื่อกลุ่ม เช่น วิชา CS301, ทีมฝึกงาน"
-              className="rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-blue-600 sm:col-span-2"
-            />
-            <input
-              value={formShort}
-              onChange={(e) => setFormShort(e.target.value)}
-              placeholder="ตัวย่อ เช่น CS301"
-              className="rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-blue-600"
-            />
-            <input
-              value={formDesc}
-              onChange={(e) => setFormDesc(e.target.value)}
-              placeholder="คำอธิบายกลุ่มงาน"
-              className="rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-blue-600"
-            />
-          </div>
-
-          {/* Select Team Members */}
-          <div>
-            <p className="mb-2 text-xs font-bold text-slate-700">
-              เลือกสมาชิกที่เข้าร่วมกลุ่มนี้ ({formMemberIds.length} คน)
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {members.map((m) => {
-                const selected = formMemberIds.includes(m.id);
+          {/* Center: Segmented Pill Switcher (แชท | ไฟล์ | งานในกลุ่ม) */}
+          <div className="flex items-center justify-center">
+            <div className="inline-flex rounded-full bg-slate-100 p-1">
+              {[
+                { id: "chat", label: "แชท", icon: MessageSquare },
+                { id: "files", label: "ไฟล์", icon: FolderOpen },
+                { id: "tasks", label: "งานในกลุ่ม", icon: CheckSquare },
+              ].map((tab) => {
+                const Icon = tab.icon;
+                const active = activeTab === tab.id;
                 return (
                   <button
-                    key={m.id}
+                    key={tab.id}
                     type="button"
-                    onClick={() => toggleFormMember(m.id)}
-                    className={`flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
-                      selected
-                        ? "border-[#1E3A8A] bg-blue-50 text-[#1E3A8A]"
-                        : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                    onClick={() => setActiveTab(tab.id as typeof activeTab)}
+                    className={`flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition sm:px-5 sm:text-sm ${
+                      active
+                        ? "bg-[#1E3A8A] text-white shadow-sm"
+                        : "text-slate-700 hover:text-slate-900"
                     }`}
                   >
-                    <span
-                      className="flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold text-white"
-                      style={{ backgroundColor: m.avatarColor }}
-                    >
-                      {m.initials}
-                    </span>
-                    <span>{m.name}</span>
-                    {selected && <Check className="h-3.5 w-3.5" />}
+                    <Icon className="h-3.5 w-3.5" />
+                    <span>{tab.label}</span>
                   </button>
                 );
               })}
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold text-slate-600">
-                สีประจำกลุ่ม:
-              </span>
-              {COLOR_PRESETS.map((c) => (
-                <button
-                  key={c}
-                  type="button"
-                  onClick={() => setFormColor(c)}
-                  className={`h-6 w-6 rounded-full border-2 transition ${
-                    formColor === c
-                      ? "scale-110 border-slate-900"
-                      : "border-transparent"
-                  }`}
-                  style={{ backgroundColor: c }}
-                />
-              ))}
-            </div>
-
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => setShowAdd(false)}
-                className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600"
-              >
-                ยกเลิก
-              </button>
-              <button
-                type="submit"
-                className="rounded-xl bg-[#1E3A8A] px-5 py-2 text-sm font-semibold text-white hover:bg-blue-800"
-              >
-                {editingId ? "บันทึกการแก้ไขกลุ่ม" : "สร้างกลุ่มและเพิ่มสมาชิก"}
-              </button>
-            </div>
-          </div>
-        </form>
-      )}
-
-      {/* Group Switcher Grid */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {departments.map((d) => {
-          const active = d.id === activeDept.id;
-          const count = tasks.filter((t) => t.departmentId === d.id).length;
-          const joined =
-            currentUser.departmentIds.includes(d.id) ||
-            currentUser.primaryDepartmentId === d.id;
-          return (
+          {/* Right: Search, Add/Manage Members, More (...) */}
+          <div className="relative flex items-center justify-end gap-1.5">
             <button
-              key={d.id}
-              onClick={() => setActiveDeptId(d.id)}
-              className={`rounded-2xl border p-4 text-left transition ${
-                active
-                  ? "border-[#1E3A8A] bg-[#1E3A8A] text-white shadow-md"
-                  : "border-slate-200 bg-white text-slate-800 hover:border-blue-300"
+              type="button"
+              onClick={() => setShowGroupSearch((v) => !v)}
+              title="ค้นหาในกลุ่มนี้"
+              className={`flex h-9 w-9 items-center justify-center rounded-xl transition ${
+                showGroupSearch
+                  ? "bg-blue-50 text-[#1E3A8A]"
+                  : "text-slate-600 hover:bg-slate-100"
               }`}
             >
-              <div className="flex items-center justify-between gap-2">
-                <span
-                  className={`rounded-md px-2 py-0.5 text-xs font-semibold ${
-                    active
-                      ? "bg-white/20 text-white"
-                      : "bg-slate-100 text-slate-600"
-                  }`}
-                >
-                  {d.category || "ทั่วไป"}
-                </span>
-                <span
-                  className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
-                    active
-                      ? "bg-white/20 text-white"
-                      : "bg-blue-50 text-blue-700"
-                  }`}
-                >
-                  {count} งาน
-                </span>
-              </div>
-              <p className="mt-2.5 text-base font-bold">{d.name}</p>
-              <p
-                className={`mt-0.5 line-clamp-1 text-xs ${
-                  active ? "text-blue-100" : "text-slate-500"
-                }`}
-              >
-                {joined ? "เข้าร่วมแล้ว" : "ยังไม่เข้าร่วม"} · {d.description || "กลุ่มงาน"}
-              </p>
+              <Search className="h-4 w-4" />
             </button>
-          );
-        })}
-      </div>
 
-      {/* Selected Space Details */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        {/* Left: Info, Join Code & Team Members */}
-        <div className="space-y-6">
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-card">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span
-                className="rounded-lg px-2.5 py-1 text-xs font-bold text-white"
-                style={{ backgroundColor: activeDept.color || "#2563EB" }}
-              >
-                {activeDept.shortName} · {activeDept.category || "ทั่วไป"}
-              </span>
+            <button
+              type="button"
+              onClick={() => setShowMembersPanel((v) => !v)}
+              title="สมาชิกและรหัสเชิญเข้ากลุ่ม"
+              className={`flex h-9 w-9 items-center justify-center rounded-xl transition ${
+                showMembersPanel
+                  ? "bg-blue-50 text-[#1E3A8A]"
+                  : "text-slate-600 hover:bg-slate-100"
+              }`}
+            >
+              <UserPlus className="h-4 w-4" />
+            </button>
 
-              <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setShowMoreMenu((v) => !v)}
+              title="จัดการกลุ่มเพิ่มเติม"
+              className="flex h-9 w-9 items-center justify-center rounded-xl text-slate-600 transition hover:bg-slate-100"
+            >
+              <MoreHorizontal className="h-5 w-5" />
+            </button>
+
+            {showMoreMenu && (
+              <div className="absolute right-0 top-11 z-30 w-56 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl">
                 <button
+                  type="button"
                   onClick={openEditForm}
-                  className="flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-50"
                 >
-                  <Edit3 className="h-3.5 w-3.5" />
-                  <span>แก้ไขกลุ่ม</span>
+                  <Edit3 className="h-3.5 w-3.5 text-blue-600" />
+                  <span>แก้ไขข้อมูลกลุ่ม</span>
                 </button>
-                {departments.length > 1 && (
-                  <button
-                    onClick={handleDelete}
-                    title="ลบกลุ่มงาน"
-                    className="rounded-lg border border-rose-200 p-1.5 text-rose-600 hover:bg-rose-50"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <h2 className="mt-3 flex items-center gap-2 text-lg font-bold text-slate-900">
-              <FolderKanban className="h-5 w-5 text-blue-600" />
-              <span>{activeDept.name}</span>
-            </h2>
-            <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
-              {activeDept.description || "พื้นที่ทำงานสำหรับจัดการงานและสื่อสารร่วมกัน"}
-            </p>
-
-            {/* Join Code Box */}
-            <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3.5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-500">
-                  รหัสเชิญเพื่อนเข้าร่วมทีม
-                </span>
                 <button
                   type="button"
-                  onClick={() => regenerateJoinCode(activeDept.id)}
-                  title="สร้างรหัสใหม่"
-                  className="flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-blue-700"
+                  onClick={() => {
+                    void handleCopyCode(joinCode);
+                    setShowMoreMenu(false);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-50"
                 >
-                  <RefreshCw className="h-3 w-3" />
-                  <span>เปลี่ยนรหัส</span>
+                  <Copy className="h-3.5 w-3.5 text-emerald-600" />
+                  <span>คัดลอกรหัสเชิญ ({joinCode})</span>
                 </button>
-              </div>
-              <div className="mt-2 flex items-center justify-between gap-2">
-                <code className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-mono text-sm font-bold text-[#1E3A8A]">
-                  {activeDept.joinCode || `TEAM-${activeDept.shortName}`}
-                </code>
                 <button
                   type="button"
-                  onClick={() =>
-                    void handleCopyCode(
-                      activeDept.joinCode || `TEAM-${activeDept.shortName}`
-                    )
-                  }
-                  className="flex items-center gap-1.5 rounded-lg bg-[#1E3A8A] px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800"
+                  onClick={openCreateForm}
+                  className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-50"
                 >
-                  {copiedCode ? (
-                    <>
-                      <Check className="h-3.5 w-3.5" />
-                      <span>คัดลอกแล้ว</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-3.5 w-3.5" />
-                      <span>คัดลอกรหัส</span>
-                    </>
-                  )}
+                  <Plus className="h-3.5 w-3.5 text-[#1E3A8A]" />
+                  <span>สร้างกลุ่มใหม่</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setJoinFeedback(null);
+                    setShowMoreMenu(false);
+                    setShowJoinModal(true);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  <KeyRound className="h-3.5 w-3.5 text-amber-600" />
+                  <span>เข้าร่วมกลุ่มด้วยรหัส</span>
+                </button>
+                <div className="my-1 border-t border-slate-100" />
+                <button
+                  type="button"
+                  onClick={handleDeleteGroup}
+                  className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-semibold text-rose-600 hover:bg-rose-50"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>ลบกลุ่มนี้</span>
                 </button>
               </div>
-            </div>
+            )}
+          </div>
+        </div>
 
-            <div className="mt-4 flex flex-wrap gap-2">
+        {/* Inline Group Search Bar */}
+        {showGroupSearch && (
+          <div className="mt-3 flex items-center gap-2 border-t border-slate-100 pt-3">
+            <Search className="h-4 w-4 text-slate-400" />
+            <input
+              autoFocus
+              value={groupSearch}
+              onChange={(e) => setGroupSearch(e.target.value)}
+              placeholder={`ค้นหางาน ไฟล์ หรือแชทในกลุ่ม ${activeDept.name}...`}
+              className="flex-1 bg-transparent text-sm text-slate-800 outline-none placeholder:text-slate-400"
+            />
+            {groupSearch && (
               <button
                 type="button"
-                onClick={() => toggleDepartmentMember(activeDept.id, currentUser.id)}
-                className={`flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-                  amIMember
-                    ? "border border-slate-200 bg-slate-100 text-slate-700 hover:bg-rose-50 hover:text-rose-700"
-                    : "bg-emerald-600 text-white hover:bg-emerald-700"
-                }`}
+                onClick={() => setGroupSearch("")}
+                className="text-xs font-semibold text-slate-500 hover:text-slate-800"
               >
-                {amIMember ? (
+                ล้างคำค้นหา
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Expandable Members & Invite Code Panel (Triggered by UserPlus icon) */}
+      {showMembersPanel && (
+        <div className="rounded-2xl border border-blue-200 bg-white p-5 shadow-card">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+            <div>
+              <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
+                <Users className="h-4 w-4 text-blue-600" />
+                <span>สมาชิกในกลุ่ม {activeDept.name} ({deptMembers.length})</span>
+              </h2>
+              <p className="text-xs text-slate-500">
+                แชร์รหัสเชิญให้เพื่อนนำมากรอกเพื่อเข้าร่วมกลุ่มนี้ร่วมกัน
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <code className="rounded-full border border-slate-200 bg-slate-50 px-3.5 py-1.5 font-mono text-xs font-bold text-[#1E3A8A]">
+                {joinCode}
+              </code>
+              <button
+                type="button"
+                onClick={() => void handleCopyCode(joinCode)}
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#1E3A8A] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-800"
+              >
+                {copiedCode ? (
                   <>
-                    <UserMinus className="h-3.5 w-3.5" />
-                    <span>อยู่ในกลุ่มแล้ว (คลิกเพื่อออก)</span>
+                    <Check className="h-3.5 w-3.5" />
+                    <span>คัดลอกแล้ว</span>
                   </>
                 ) : (
                   <>
-                    <UserPlus className="h-3.5 w-3.5" />
-                    <span>เข้าร่วมกลุ่มนี้</span>
+                    <Copy className="h-3.5 w-3.5" />
+                    <span>คัดลอกรหัส</span>
                   </>
                 )}
               </button>
-
-              {deptChannel && (
-                <Link
-                  href={`/chat?channel=${deptChannel.id}`}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-blue-50 px-3.5 py-2 text-xs font-bold text-blue-700 hover:bg-blue-100"
-                >
-                  <MessageSquare className="h-3.5 w-3.5" />
-                  <span>ห้องแชท #{deptChannel.name}</span>
-                </Link>
-              )}
-            </div>
-          </div>
-
-          {/* Team Members Management */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-card">
-            <div className="mb-3 flex items-center justify-between">
-              <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
-                <Users className="h-4 w-4 text-blue-600" />
-                สมาชิกในทีม ({deptMembers.length})
-              </h3>
               <button
                 type="button"
-                onClick={() => setShowMemberPicker((v) => !v)}
-                className="flex items-center gap-1 text-xs font-bold text-blue-600 hover:underline"
+                onClick={() => regenerateJoinCode(activeDept.id)}
+                title="สุ่มรหัสเชิญใหม่"
+                className="inline-flex items-center gap-1 rounded-full border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
               >
-                <UserPlus className="h-3.5 w-3.5" />
-                <span>{showMemberPicker ? "เสร็จสิ้น" : "เพิ่ม / ลบสมาชิก"}</span>
+                <RefreshCw className="h-3 w-3" />
+                <span>เปลี่ยนรหัส</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowMembersPanel(false)}
+                className="rounded-full p-1.5 text-slate-400 hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" />
               </button>
             </div>
+          </div>
 
-            {showMemberPicker && (
-              <div className="mb-3 space-y-1.5 rounded-xl border border-blue-100 bg-blue-50/50 p-3">
-                <p className="text-xs font-semibold text-slate-700">
-                  เลือกผู้ใช้งานในระบบเพื่อเพิ่มเข้าทีม:
-                </p>
-                {members.map((m) => {
-                  const inGroup =
-                    m.departmentIds.includes(activeDept.id) ||
-                    m.primaryDepartmentId === activeDept.id;
-                  return (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => toggleDepartmentMember(activeDept.id, m.id)}
-                      className="flex w-full items-center justify-between rounded-lg bg-white px-2.5 py-1.5 text-left text-xs hover:bg-slate-50"
+          <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+            {members.map((m) => {
+              const inGroup =
+                m.departmentIds.includes(activeDept.id) ||
+                m.primaryDepartmentId === activeDept.id;
+              return (
+                <div
+                  key={m.id}
+                  className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50/60 px-3.5 py-2.5"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <span
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
+                      style={{ backgroundColor: m.avatarColor }}
                     >
-                      <span className="font-semibold text-slate-800">
-                        {m.name} ({m.email})
-                      </span>
-                      <span
-                        className={`rounded px-2 py-0.5 text-xs font-bold ${
-                          inGroup
-                            ? "bg-emerald-50 text-emerald-700"
-                            : "bg-slate-100 text-slate-500"
-                        }`}
-                      >
-                        {inGroup ? "อยู่ในทีม" : "+ เพิ่ม"}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            {deptMembers.length === 0 ? (
-              <p className="text-xs text-slate-400">
-                ยังไม่มีสมาชิกในกลุ่มนี้ กด &quot;เข้าร่วมกลุ่มนี้&quot; หรือแชร์รหัสเชิญให้เพื่อนร่วมทีมได้เลย
-              </p>
-            ) : (
-              <div className="space-y-2.5">
-                {deptMembers.map((m) => (
-                  <div
-                    key={m.id}
-                    className="flex items-center justify-between rounded-xl border border-slate-100 p-2.5"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <span
-                        className="flex h-8 w-8 items-center justify-center rounded-full text-xs font-bold text-white"
-                        style={{ backgroundColor: m.avatarColor }}
-                      >
-                        {m.initials}
-                      </span>
-                      <div>
-                        <p className="text-xs font-bold text-slate-900">{m.name}</p>
-                        <p className="text-xs text-slate-500">{m.title}</p>
-                      </div>
-                    </div>
-                    <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">
-                      {m.role}
+                      {m.initials}
                     </span>
+                    <div>
+                      <p className="text-xs font-bold text-slate-900">{m.name}</p>
+                      <p className="text-[11px] text-slate-500">
+                        {m.title || m.role}
+                      </p>
+                    </div>
                   </div>
-                ))}
-              </div>
-            )}
+                  <button
+                    type="button"
+                    onClick={() => toggleDepartmentMember(activeDept.id, m.id)}
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                      inGroup
+                        ? "border border-slate-200 bg-white text-slate-600 hover:border-rose-200 hover:text-rose-600"
+                        : "bg-[#1E3A8A] text-white hover:bg-blue-800"
+                    }`}
+                  >
+                    {inGroup ? (
+                      <>
+                        <UserMinus className="h-3 w-3" />
+                        <span>อยู่ในกลุ่ม</span>
+                      </>
+                    ) : (
+                      <>
+                        <UserPlus className="h-3 w-3" />
+                        <span>เพิ่ม</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              );
+            })}
           </div>
         </div>
+      )}
 
-        {/* Right 2 cols: Tasks & Files */}
-        <div className="space-y-6 lg:col-span-2">
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-card">
-            <h3 className="mb-3 flex items-center gap-2 text-base font-bold text-slate-900">
-              <CheckSquare className="h-4 w-4 text-blue-600" />
-              งานในกลุ่ม {activeDept.name} ({deptTasks.length})
-            </h3>
+      {/* Quick Group Pills (when user has multiple groups, switch in 1 tap) */}
+      {departments.length > 1 && (
+        <div className="flex items-center gap-2 overflow-x-auto pb-1">
+          {departments.map((d) => {
+            const active = d.id === activeDept.id;
+            return (
+              <button
+                key={d.id}
+                type="button"
+                onClick={() => setActiveDeptId(d.id)}
+                className={`flex shrink-0 items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                  active
+                    ? "bg-[#1E3A8A] text-white shadow-xs"
+                    : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                }`}
+              >
+                <span
+                  className="h-2 w-2 rounded-full"
+                  style={{
+                    backgroundColor: active ? "#FFFFFF" : d.color || "#4F86F7",
+                  }}
+                />
+                <span>{d.name}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* TAB 1 (DEFAULT): TASKS + FILES CARDS STACKED (Exact Screenshot Structure) */}
+      {activeTab === "tasks" && (
+        <div className="space-y-5">
+          {/* Card 1: Tasks in Group */}
+          <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-card sm:p-6">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <CheckSquare className="h-5 w-5 text-blue-600" />
+                <h2 className="text-base font-bold text-slate-900 sm:text-lg">
+                  งานในกลุ่ม {activeDept.name} ({deptTasks.length})
+                </h2>
+              </div>
+
+              <div className="flex items-center gap-2">
+                {deptTasks.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setCreateTaskOpen(true)}
+                    className="inline-flex items-center gap-1 rounded-full bg-[#1E3A8A] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-800"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>สร้างงานใหม่</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("chat")}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
+                >
+                  <MessageSquare className="h-3.5 w-3.5 text-blue-600" />
+                  <span>ไปที่แชท</span>
+                  <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+                </button>
+              </div>
+            </div>
+
             {deptTasks.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-slate-200 py-8 text-center text-sm text-slate-400">
-                ยังไม่มีงานในกลุ่มนี้
-              </p>
+              <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/40 px-4 py-10 text-center">
+                <EmptyTasksIllustration />
+                <p className="mt-3 text-base font-bold text-slate-900">
+                  ยังไม่มีงานในกลุ่มนี้
+                </p>
+                <p className="mt-1 text-xs text-slate-500 sm:text-sm">
+                  เริ่มสร้างงานใหม่เพื่อให้ทีมของคุณเริ่มทำงานกันได้เลย!
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setCreateTaskOpen(true)}
+                  className="mt-5 inline-flex items-center gap-2 rounded-full bg-[#1E3A8A] px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>สร้างงานใหม่</span>
+                </button>
+              </div>
             ) : (
-              <div className="space-y-2.5">
+              <div className="space-y-3">
                 {deptTasks.map((task) => {
                   const st = getStatusStyle(task.status);
                   const progress = calcTaskProgress(task.subtasks);
+                  const nextAct = NEXT_STATUS_ACTION[task.status];
                   return (
-                    <button
+                    <div
                       key={task.id}
                       onClick={() => setSelectedTaskId(task.id)}
-                      className="flex w-full items-center justify-between rounded-xl border border-slate-200/80 p-3.5 text-left transition hover:border-blue-300 hover:bg-slate-50/50"
+                      className="flex cursor-pointer flex-col justify-between gap-3 rounded-2xl border border-slate-200/80 bg-slate-50/40 p-4 transition hover:border-blue-300 hover:bg-white hover:shadow-xs sm:flex-row sm:items-center"
                     >
-                      <div>
-                        <p className="text-sm font-bold text-slate-900">
-                          <span className="mr-2 font-mono text-xs text-slate-400">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-xs font-bold text-slate-400">
                             {task.code}
                           </span>
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${st.bg} ${st.text}`}
+                          >
+                            <span className={`h-1.5 w-1.5 rounded-full ${st.dot}`} />
+                            {task.status}
+                          </span>
+                          <span className="text-xs text-slate-400">
+                            ส่ง {formatThaiShortDate(task.dueDate)}
+                          </span>
+                        </div>
+                        <p className="mt-1.5 text-sm font-bold text-slate-900 sm:text-base">
                           {task.title}
                         </p>
-                        <p className="mt-0.5 text-xs text-slate-500">
-                          {task.projectName} · ความคืบหน้า {progress}%
-                        </p>
                       </div>
-                      <span
-                        className={`rounded-full px-3 py-1 text-xs font-semibold ${st.bg} ${st.text}`}
-                      >
-                        {task.status}
-                      </span>
-                    </button>
+
+                      <div className="flex flex-wrap items-center gap-3">
+                        <div className="w-28">
+                          <div className="mb-1 flex justify-between text-[11px] font-bold text-slate-600">
+                            <span>Checklist</span>
+                            <span>{progress}%</span>
+                          </div>
+                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
+                            <div
+                              className={`h-full rounded-full ${
+                                progress === 100 ? "bg-emerald-500" : "bg-blue-600"
+                              }`}
+                              style={{ width: `${progress}%` }}
+                            />
+                          </div>
+                        </div>
+
+                        {nextAct && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              updateTaskStatus(task.id, nextAct.next);
+                            }}
+                            className="rounded-full bg-[#1E3A8A]/10 px-3 py-1.5 text-xs font-semibold text-[#1E3A8A] transition hover:bg-[#1E3A8A] hover:text-white"
+                          >
+                            {nextAct.label} →
+                          </button>
+                        )}
+                      </div>
+                    </div>
                   );
                 })}
               </div>
             )}
           </div>
 
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-card">
-            <h3 className="mb-3 flex items-center gap-2 text-base font-bold text-slate-900">
-              <FileText className="h-4 w-4 text-emerald-600" />
-              ไฟล์และเอกสารในกลุ่ม ({deptFiles.length})
-            </h3>
+          {/* Card 2: Files & Docs in Group */}
+          <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-card sm:p-6">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <FileText className="h-5 w-5 text-emerald-600" />
+                <h2 className="text-base font-bold text-slate-900 sm:text-lg">
+                  ไฟล์และเอกสารในกลุ่ม ({deptFiles.length})
+                </h2>
+              </div>
+
+              <div className="flex items-center gap-2">
+                {deptFiles.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setUploadOpen(true)}
+                    className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    <span>อัปโหลดไฟล์</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("files")}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
+                >
+                  <FolderOpen className="h-3.5 w-3.5 text-blue-600" />
+                  <span>ไปที่ไฟล์</span>
+                  <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+                </button>
+              </div>
+            </div>
+
             {deptFiles.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-slate-200 py-6 text-center text-sm text-slate-400">
-                ยังไม่มีไฟล์ในกลุ่มนี้
-              </p>
+              <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/40 px-4 py-10 text-center">
+                <EmptyFolderIllustration />
+                <p className="mt-3 text-base font-bold text-slate-900">
+                  ยังไม่มีไฟล์ในกลุ่มนี้
+                </p>
+                <p className="mt-1 text-xs text-slate-500 sm:text-sm">
+                  อัปโหลดหรือแชร์ไฟล์เพื่อเก็บข้อมูลของกลุ่มไว้ที่นี่
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setUploadOpen(true)}
+                  className="mt-5 inline-flex items-center gap-2 rounded-full border border-slate-300 bg-white px-5 py-2 text-sm font-semibold text-slate-700 shadow-xs transition hover:border-blue-400 hover:text-[#1E3A8A]"
+                >
+                  <Upload className="h-4 w-4" />
+                  <span>อัปโหลดไฟล์</span>
+                </button>
+              </div>
             ) : (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                {deptFiles.map((f) => (
-                  <Link
-                    key={f.id}
-                    href="/files"
-                    className="rounded-xl border border-slate-200 p-3.5 transition hover:border-blue-300"
-                  >
-                    <p className="text-sm font-bold text-slate-900">{f.name}</p>
-                    <p className="mt-1 text-xs text-slate-500">
-                      V{f.currentVersion} · {f.size} · อัปเดต {f.uploadedAt}
-                    </p>
-                  </Link>
-                ))}
+                {deptFiles.map((f) => {
+                  const uploader = members.find((m) => m.id === f.uploadedById);
+                  return (
+                    <div
+                      key={f.id}
+                      onClick={() => setActiveTab("files")}
+                      className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-slate-200 p-4 transition hover:border-blue-300 hover:bg-slate-50/50"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-bold text-slate-900">
+                          {f.name}
+                        </p>
+                        <p className="mt-0.5 text-xs text-slate-500">
+                          V{f.currentVersion} · {f.size} · โดย{" "}
+                          {uploader?.name ?? "สมาชิก"}
+                        </p>
+                      </div>
+                      <span className="shrink-0 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-700">
+                        V{f.currentVersion}
+                      </span>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
         </div>
-      </div>
+      )}
+
+      {/* TAB 2: EMBEDDED LIVE GROUP CHAT */}
+      {activeTab === "chat" && (
+        <div className="flex h-[540px] flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-card">
+          <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5">
+            <div>
+              <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
+                <MessageSquare className="h-4 w-4 text-blue-600" />
+                <span>ห้องแชทกลุ่ม {activeDept.name}</span>
+              </h2>
+              <p className="text-xs text-slate-500">
+                พูดคุย แนบไฟล์ และปักหมุดข้อความสำคัญเฉพาะสมาชิกในกลุ่มนี้
+              </p>
+            </div>
+            {deptChannel && (
+              <Link
+                href={`/chat?channel=${deptChannel.id}`}
+                className="inline-flex items-center gap-1 rounded-full border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+              >
+                <span>เปิดเต็มหน้าจอ</span>
+                <ChevronRight className="h-3.5 w-3.5" />
+              </Link>
+            )}
+          </div>
+
+          <div className="flex-1 space-y-3 overflow-y-auto p-5">
+            {deptMessages.length === 0 ? (
+              <div className="flex h-full flex-col items-center justify-center text-center">
+                <MessageSquare className="h-10 w-10 text-slate-300" />
+                <p className="mt-2 text-sm font-bold text-slate-700">
+                  ยังไม่มีข้อความในห้องแชทกลุ่มนี้
+                </p>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  พิมพ์ข้อความแรกด้านล่างเพื่อเริ่มคุยกับทีมในกลุ่มได้เลย
+                </p>
+              </div>
+            ) : (
+              deptMessages.map((msg) => {
+                const sender = members.find((m) => m.id === msg.senderId);
+                const isMe = msg.senderId === currentUser.id;
+                return (
+                  <div
+                    key={msg.id}
+                    className={`flex gap-3 rounded-2xl p-3 ${
+                      isMe ? "bg-blue-50/70" : "bg-slate-50"
+                    }`}
+                  >
+                    <span
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
+                      style={{ backgroundColor: sender?.avatarColor ?? "#1E3A8A" }}
+                    >
+                      {sender?.initials ?? "US"}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs font-bold text-slate-900">
+                          {sender?.name ?? "สมาชิก"}{" "}
+                          <span className="ml-1 font-normal text-slate-400">
+                            {msg.timestamp}
+                          </span>
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => togglePinMessage(msg.id)}
+                          title="ปักหมุดข้อความ"
+                          className={`rounded p-1 ${
+                            msg.isPinned
+                              ? "text-amber-600"
+                              : "text-slate-300 hover:text-slate-600"
+                          }`}
+                        >
+                          <Pin className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                      {msg.content && (
+                        <p className="mt-1 text-sm text-slate-700">{msg.content}</p>
+                      )}
+                      {msg.attachment && (
+                        <div className="mt-1.5 inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-blue-700">
+                          <Paperclip className="h-3.5 w-3.5" />
+                          <span>{msg.attachment.name}</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          <form
+            onSubmit={handleSendGroupChat}
+            className="border-t border-slate-100 bg-slate-50/50 p-3.5"
+          >
+            {showChatAttach && (
+              <div className="mb-2 flex items-center gap-2">
+                <input
+                  value={chatAttach}
+                  onChange={(e) => setChatAttach(e.target.value)}
+                  placeholder="ชื่อไฟล์ที่ต้องการแนบ เช่น Brief_V1.pdf"
+                  className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowChatAttach(false);
+                    setChatAttach("");
+                  }}
+                  className="text-xs text-slate-400 hover:text-slate-600"
+                >
+                  ปิด
+                </button>
+              </div>
+            )}
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowChatAttach((v) => !v)}
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 hover:text-[#1E3A8A]"
+              >
+                <Paperclip className="h-4 w-4" />
+              </button>
+              <input
+                value={chatDraft}
+                onChange={(e) => setChatDraft(e.target.value)}
+                placeholder={`ส่งข้อความถึงกลุ่ม ${activeDept.name}...`}
+                className="flex-1 rounded-full border border-slate-200 bg-white px-4 py-2.5 text-sm outline-none focus:border-[#1E3A8A]"
+              />
+              <button
+                type="submit"
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#1E3A8A] px-5 py-2.5 text-xs font-semibold text-white hover:bg-blue-800"
+              >
+                <Send className="h-3.5 w-3.5" />
+                <span>ส่ง</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* TAB 3: FULL GROUP FILES & VERSIONS */}
+      {activeTab === "files" && (
+        <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-card sm:p-6">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="flex items-center gap-2 text-base font-bold text-slate-900 sm:text-lg">
+                <FolderOpen className="h-5 w-5 text-blue-600" />
+                <span>ไฟล์และเวอร์ชันทั้งหมดของกลุ่ม {activeDept.name}</span>
+              </h2>
+              <p className="text-xs text-slate-500">
+                เก็บไฟล์งานแยกเฉพาะกลุ่มนี้ พร้อมประวัติการอัปเดตเวอร์ชัน V1 / V2
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setUploadOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#1E3A8A] px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              <span>อัปโหลดไฟล์ใหม่</span>
+            </button>
+          </div>
+
+          {deptFiles.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/40 px-4 py-12 text-center">
+              <EmptyFolderIllustration />
+              <p className="mt-3 text-base font-bold text-slate-900">
+                ยังไม่มีไฟล์ในกลุ่มนี้
+              </p>
+              <p className="mt-1 text-xs text-slate-500 sm:text-sm">
+                อัปโหลดหรือแชร์ไฟล์เพื่อเก็บข้อมูลของกลุ่มไว้ที่นี่
+              </p>
+              <button
+                type="button"
+                onClick={() => setUploadOpen(true)}
+                className="mt-5 inline-flex items-center gap-2 rounded-full border border-slate-300 bg-white px-5 py-2 text-sm font-semibold text-slate-700 hover:border-blue-400 hover:text-[#1E3A8A]"
+              >
+                <Upload className="h-4 w-4" />
+                <span>อัปโหลดไฟล์</span>
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {deptFiles.map((f) => {
+                const uploader = members.find((m) => m.id === f.uploadedById);
+                return (
+                  <div
+                    key={f.id}
+                    className="flex flex-col justify-between gap-3 rounded-2xl border border-slate-200 p-4 sm:flex-row sm:items-center"
+                  >
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <FileText className="h-4 w-4 text-blue-600" />
+                        <p className="text-sm font-bold text-slate-900">{f.name}</p>
+                        <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
+                          V{f.currentVersion}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs text-slate-500">
+                        {f.description} · อัปโหลดโดย {uploader?.name ?? "สมาชิก"} ·{" "}
+                        {f.uploadedAt}
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        uploadFileVersion(
+                          f.id,
+                          `อัปเดตเวอร์ชันใหม่ V${f.currentVersion + 1}`
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 self-start rounded-full border border-slate-200 bg-slate-50 px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-blue-50 hover:text-[#1E3A8A] sm:self-auto"
+                    >
+                      <History className="h-3.5 w-3.5" />
+                      <span>อัปเดตเป็น V{f.currentVersion + 1}</span>
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {renderModals()}
 
       <TaskModal taskId={selectedTaskId} onClose={() => setSelectedTaskId(null)} />
+      <CreateTaskModal
+        open={createTaskOpen}
+        onClose={() => setCreateTaskOpen(false)}
+        initialDepartmentId={activeDept.id}
+        onCreated={(id) => setSelectedTaskId(id)}
+      />
     </div>
   );
 }
