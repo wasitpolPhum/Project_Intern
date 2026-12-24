@@ -32,6 +32,7 @@ import { useWorkspace } from "@/context/WorkspaceContext";
 import { CreateTaskModal } from "@/components/CreateTaskModal";
 import { GlobalSearchModal } from "@/components/GlobalSearchModal";
 import { TaskModal } from "@/components/TaskModal";
+import { BrandMark } from "@/components/BrandMark";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -184,9 +185,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       >
         {!collapsed && (
           <Link href="/" className="flex min-w-0 items-center gap-3">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#1E3A8A] text-sm font-bold text-white shadow-sm">
-              W
-            </div>
+            <BrandMark size={36} className="rounded-xl shadow-sm" />
             <div className="min-w-0">
               <p className="truncate text-base font-bold tracking-tight text-slate-900">
                 WORKSPACE

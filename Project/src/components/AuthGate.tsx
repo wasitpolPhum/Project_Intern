@@ -9,6 +9,7 @@ import {
   User as UserIcon,
 } from "lucide-react";
 import { useWorkspace } from "@/context/WorkspaceContext";
+import { BrandMark } from "@/components/BrandMark";
 
 export function AuthGate({ children }: { children: React.ReactNode }) {
   const {
@@ -31,9 +32,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#F8FAFC] p-4">
         <div className="flex flex-col items-center gap-3">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#1E3A8A] text-xl font-bold text-white shadow-sm">
-            W
-          </div>
+          <BrandMark size={48} className="rounded-2xl shadow-sm" />
           <p className="text-base font-semibold text-slate-700">
             กำลังเชื่อมต่อ WORKSPACE...
           </p>
@@ -83,9 +82,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
       <div className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 shadow-soft sm:max-w-lg sm:p-9">
         {/* Brand Header */}
         <div className="mb-6 flex items-center gap-3">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#1E3A8A] text-lg font-bold text-white shadow-sm">
-            W
-          </div>
+          <BrandMark size={44} className="rounded-2xl shadow-sm" />
           <div>
             <p className="text-lg font-bold tracking-tight text-slate-900">
               WORKSPACE

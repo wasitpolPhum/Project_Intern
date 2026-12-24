@@ -4,6 +4,7 @@ import React, { useEffect, useRef } from "react";
 import Link from "next/link";
 import * as THREE from "three";
 import { ArrowLeft, ArrowRight } from "lucide-react";
+import { BrandMark } from "@/components/BrandMark";
 import { CARD_DEFS, CARD_PX_H, CARD_PX_W, setCardFont } from "./cardScreens";
 import "./intro.css";
 
@@ -328,7 +329,8 @@ export function RibbonHero() {
           </Link>
           <header className="vx-top">
             <Link href="/" className="vx-logo">
-              <b>W</b>WORKSPACE
+              <BrandMark size={34} className="rounded-lg ring-1 ring-white/15" />
+              WORKSPACE
             </Link>
             <div id="vx-pager">
               <button type="button" aria-label="ย้อนกลับ" onClick={() => scrollByScreen(-1)}>
