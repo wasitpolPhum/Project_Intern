@@ -5,6 +5,7 @@ import Link from "next/link";
 import * as THREE from "three";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { BrandMark } from "@/components/BrandMark";
+import { useWorkspace } from "@/context/WorkspaceContext";
 import { CARD_DEFS, CARD_PX_H, CARD_PX_W, setCardFont } from "./cardScreens";
 import "./intro.css";
 
@@ -31,6 +32,8 @@ void main(){
 
 export function RibbonHero() {
   const rootRef = useRef<HTMLDivElement>(null);
+  const { authUserEmail } = useWorkspace();
+  const ctaHref = authUserEmail ? "/" : "/login";
 
   useEffect(() => {
     const root = rootRef.current;
@@ -324,7 +327,7 @@ export function RibbonHero() {
           </div>
           <div id="vx-rule" />
           <canvas id="vx-gl" />
-          <Link href="/" id="vx-hint">
+          <Link href={ctaHref} id="vx-hint">
             เริ่มสร้างทีมของคุณ <ArrowRight size={14} />
           </Link>
           <header className="vx-top">
@@ -341,9 +344,9 @@ export function RibbonHero() {
               </button>
             </div>
             <nav className="vx-acts">
-              <Link href="/">
+              <Link href={ctaHref}>
                 <i />
-                เข้าสู่ระบบ
+                {authUserEmail ? "เข้าสู่พื้นที่ทำงาน" : "เข้าสู่ระบบ"}
               </Link>
               <button type="button" className="vx-hide-sm" onClick={scrollToEnd}>
                 ฟีเจอร์
@@ -358,7 +361,7 @@ export function RibbonHero() {
             </div>
             <div className="vx-r">เลื่อนเพื่อดู</div>
           </footer>
-          <Link href="/" id="vx-cta">
+          <Link href={ctaHref} id="vx-cta">
             เริ่มใช้งาน WORKSPACE <ArrowRight size={18} />
           </Link>
           <div id="vx-name" />

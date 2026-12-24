@@ -1,7 +1,9 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
 import {
+  ArrowLeft,
   ArrowRight,
   Lock,
   Mail,
@@ -230,9 +232,18 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
           </button>
         </form>
 
-        <div className="mt-6 flex items-center justify-center gap-2 border-t border-slate-100 pt-4 text-xs text-slate-500">
-          <ShieldCheck className="h-4 w-4 text-emerald-600" />
-          <span>เข้าสู่ระบบอย่างปลอดภัยผ่าน Supabase Auth</span>
+        <div className="mt-6 flex flex-col items-center gap-3 border-t border-slate-100 pt-4 text-xs text-slate-500">
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="h-4 w-4 text-emerald-600" />
+            <span>เข้าสู่ระบบอย่างปลอดภัยผ่าน Supabase Auth</span>
+          </div>
+          <Link
+            href="/intro"
+            className="inline-flex items-center gap-1.5 text-slate-500 transition hover:text-[#1E3A8A]"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>กลับหน้าแนะนำ WORKSPACE</span>
+          </Link>
         </div>
       </div>
     </div>
