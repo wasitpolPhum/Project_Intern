@@ -32,6 +32,7 @@ void main(){
 
 export function RibbonHero() {
   const rootRef = useRef<HTMLDivElement>(null);
+  const skipRef = useRef<(() => void) | null>(null);
   const { authUserEmail } = useWorkspace();
   const ctaHref = authUserEmail ? "/dashboard" : "/login";
 
@@ -41,13 +42,18 @@ export function RibbonHero() {
     const $ = <T extends HTMLElement = HTMLElement>(id: string) => root.querySelector("#vx-" + id) as T;
 
     const isMobile = window.matchMedia("(max-width: 768px), (pointer: coarse)").matches;
+    const prefersReduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const html = document.documentElement;
     const prevBg = html.style.background;
+    const prevHtmlOverflow = html.style.overflow;
+    const prevBodyOverflow = document.body.style.overflow;
     html.style.background = "#0a0a0b";
+    window.scrollTo(0, 0);
     setCardFont(getComputedStyle(document.body).fontFamily);
 
     const stage = $("stage");
     const track = $("track");
+    const statusEl = $("status");
 
     /* ---------- renderer ---------- */
     const canvas = $<HTMLCanvasElement>("gl");
@@ -192,13 +198,53 @@ export function RibbonHero() {
       return { x: -gw / 2 + cw / 2 + c * (cw + gap), y: gh / 2 - ch / 2 - r * (ch + gap * 1.6), w: cw, h: ch, vw, vh, c, r };
     };
 
-    /* ---------- scroll ---------- */
+    /* ---------- scroll & autoplay ---------- */
+    const AUTO_DURATION = 6.2;
+    const autoEase = (u: number) => mix(u, u * u * (3 - 2 * u), 0.35);
     let target = 0, p = 0;
+    let autoPlaying = !prefersReduced;
+    let autoElapsed = 0;
+
+    const lockScroll = () => {
+      html.style.overflow = "hidden";
+      document.body.style.overflow = "hidden";
+      stage.setAttribute("data-playing", "true");
+      if (statusEl) statusEl.textContent = "ข้ามอินโทร";
+    };
+    const unlockScroll = (jumpToEnd: boolean) => {
+      html.style.overflow = prevHtmlOverflow;
+      document.body.style.overflow = prevBodyOverflow;
+      stage.removeAttribute("data-playing");
+      if (statusEl) statusEl.textContent = "เลื่อนขึ้นเพื่อย้อนดู";
+      maxScroll = Math.max(1, track.offsetHeight - H);
+      if (jumpToEnd) {
+        window.scrollTo(0, maxScroll);
+        target = 1;
+        p = 1;
+        forceRender = true;
+      }
+    };
+    const finishAutoplay = () => {
+      if (!autoPlaying && !prefersReduced) return;
+      unlockScroll(true);
+      autoPlaying = false;
+      skipRef.current = null;
+    };
+    skipRef.current = () => {
+      if (autoPlaying) finishAutoplay();
+    };
+
     const readScroll = () => {
+      if (autoPlaying) return;
       target = clamp(scrollY / maxScroll);
     };
     addEventListener("scroll", readScroll, { passive: true });
-    readScroll();
+    if (autoPlaying) {
+      lockScroll();
+    } else {
+      unlockScroll(true);
+      skipRef.current = null;
+    }
 
     /* ---------- pose ---------- */
     const op = new THREE.Vector3(), ot = new THREE.Vector3(), up = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0), vp = new THREE.Vector3();
@@ -315,13 +361,23 @@ export function RibbonHero() {
     const loop = (now: number) => {
       const dt = Math.min(Math.max((now - lastNow) / 1000, 0.001), 0.05);
       lastNow = now;
-      const alpha = 1 - Math.exp(-5.8 * dt);
-      p += (target - p) * alpha;
-      if (Math.abs(target - p) < 0.00005) p = target;
+      if (autoPlaying) {
+        autoElapsed += dt;
+        const u = clamp(autoElapsed / AUTO_DURATION, 0, 1);
+        p = autoEase(u);
+        target = p;
+        if (u >= 1) {
+          finishAutoplay();
+        }
+      } else {
+        const alpha = 1 - Math.exp(-5.8 * dt);
+        p += (target - p) * alpha;
+        if (Math.abs(target - p) < 0.00005) p = target;
+      }
 
-      const scrollingFast = Math.abs(target - p) > 0.006;
+      const isMoving = autoPlaying || Math.abs(target - p) > 0.006;
       let texDirty = false;
-      if ((!isMobile || !scrollingFast) && now - lastDrawNow >= drawInterval) {
+      if ((!isMobile || !isMoving) && now - lastDrawNow >= drawInterval) {
         const time = (now - t0) / 1000;
         for (let tries = 0; tries < cards.length; tries++) {
           const c = cards[drawCursor % cards.length];
@@ -357,12 +413,25 @@ export function RibbonHero() {
         c.tex.dispose();
       }
       renderer.dispose();
+      html.style.overflow = prevHtmlOverflow;
+      document.body.style.overflow = prevBodyOverflow;
       html.style.background = prevBg;
+      stage.removeAttribute("data-playing");
+      skipRef.current = null;
     };
   }, []);
 
-  const scrollByScreen = (dir: number) => window.scrollBy({ top: dir * window.innerHeight, behavior: "smooth" });
-  const scrollToEnd = () => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "smooth" });
+  const scrollByScreen = (dir: number) => {
+    if (skipRef.current) return;
+    window.scrollBy({ top: dir * window.innerHeight, behavior: "smooth" });
+  };
+  const scrollToEnd = () => {
+    if (skipRef.current) {
+      skipRef.current();
+      return;
+    }
+    window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "smooth" });
+  };
 
   return (
     <div className="vx" ref={rootRef}>
@@ -415,7 +484,9 @@ export function RibbonHero() {
             <div className="vx-mid">
               งาน<s>/</s>แชท<s>/</s>ไฟล์<s>/</s>AI
             </div>
-            <div className="vx-r">เลื่อนเพื่อดู</div>
+            <button type="button" id="vx-status" className="vx-r" onClick={() => skipRef.current?.()}>
+              ข้ามอินโทร
+            </button>
           </footer>
           <Link href={ctaHref} id="vx-cta">
             เริ่มใช้งาน WORKSPACE <ArrowRight size={18} />

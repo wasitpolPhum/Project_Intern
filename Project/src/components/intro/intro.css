@@ -2,6 +2,7 @@
 .vx *{box-sizing:border-box}
 .vx-track{height:900vh}
 .vx-stage{position:sticky;top:0;height:100vh;height:100svh;overflow:hidden;background:var(--bg);touch-action:pan-y}
+.vx-stage[data-playing="true"]{touch-action:none}
 .vx-h1{margin:0;font:inherit}
 .vx-hl{position:absolute;left:0;right:0;font-weight:400;font-size:clamp(44px,7.2vw,138px);line-height:1;letter-spacing:-.035em;white-space:nowrap;text-align:center;will-change:transform}
 #vx-l1{top:calc(50% - .98em)}
@@ -31,7 +32,7 @@
 .vx-bot p{color:var(--ink);max-width:22em;margin:0}
 .vx-bot .vx-mid{font-size:13px;letter-spacing:.08em}
 .vx-bot .vx-mid s{text-decoration:none;color:var(--mid);margin:0 .9em}
-.vx-bot .vx-r{justify-self:end;display:flex;gap:12px;align-items:center;font-size:13px;letter-spacing:.06em}
+.vx-bot .vx-r{justify-self:end;display:flex;gap:12px;align-items:center;font-size:13px;letter-spacing:.06em;background:transparent;border:0;color:var(--ink);font-family:inherit;pointer-events:auto;cursor:pointer;padding:0}
 .vx-bot .vx-r:after{content:"";width:22px;height:1px;background:var(--ink)}
 #vx-rule{position:absolute;left:3.5vw;right:3.5vw;top:50%;height:1px;background:var(--line);transform-origin:left;transform:scaleX(0);pointer-events:none;will-change:transform,opacity}
 #vx-name{position:absolute;left:0;top:0;padding:6px 12px;background:var(--ink);color:var(--bg);border-radius:99px;font-size:14px;font-weight:700;letter-spacing:.02em;pointer-events:none;opacity:0;transition:opacity .16s;white-space:nowrap}
