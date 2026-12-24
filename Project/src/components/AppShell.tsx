@@ -96,7 +96,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   const primaryNav = [
-    { href: "/", label: "หน้าแรก", icon: LayoutDashboard },
+    { href: "/dashboard", label: "หน้าแรก", icon: LayoutDashboard },
     { href: "/my-tasks", label: "งานของฉัน", icon: CheckSquare },
     {
       href: "/tasks",
@@ -134,7 +134,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   ) => {
     const Icon = item.icon;
     const active =
-      item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+      item.href === "/dashboard" ? pathname === "/dashboard" : pathname.startsWith(item.href);
     return (
       <Link
         key={item.href}
@@ -184,7 +184,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         } border-b border-slate-100 py-4`}
       >
         {!collapsed && (
-          <Link href="/" className="flex min-w-0 items-center gap-3">
+          <Link href="/dashboard" className="flex min-w-0 items-center gap-3">
             <BrandMark size={36} className="rounded-xl shadow-sm" />
             <div className="min-w-0">
               <p className="truncate text-base font-bold tracking-tight text-slate-900">
@@ -477,7 +477,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* Mobile Bottom Navigation Bar (Docked in Flex Shell — never floats on iOS) */}
         <nav className="z-30 flex shrink-0 items-center justify-around border-t border-slate-200 bg-white px-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1.5 md:hidden">
           {[
-            { href: "/", label: "หน้าแรก", icon: LayoutDashboard },
+            { href: "/dashboard", label: "หน้าแรก", icon: LayoutDashboard },
             { href: "/my-tasks", label: "งานฉัน", icon: CheckSquare },
             { href: "/tasks", label: "บอร์ดงาน", icon: KanbanSquare },
             { href: "/departments", label: "กลุ่มงาน", icon: Building2 },
@@ -490,8 +490,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           ].map((item) => {
             const Icon = item.icon;
             const active =
-              item.href === "/"
-                ? pathname === "/"
+              item.href === "/dashboard"
+                ? pathname === "/dashboard"
                 : pathname.startsWith(item.href);
             return (
               <Link

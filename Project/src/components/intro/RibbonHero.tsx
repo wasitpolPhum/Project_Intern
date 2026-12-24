@@ -33,21 +33,30 @@ void main(){
 export function RibbonHero() {
   const rootRef = useRef<HTMLDivElement>(null);
   const { authUserEmail } = useWorkspace();
-  const ctaHref = authUserEmail ? "/" : "/login";
+  const ctaHref = authUserEmail ? "/dashboard" : "/login";
 
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
     const $ = <T extends HTMLElement = HTMLElement>(id: string) => root.querySelector("#vx-" + id) as T;
 
+    const isMobile = window.matchMedia("(max-width: 768px), (pointer: coarse)").matches;
     const html = document.documentElement;
     const prevBg = html.style.background;
     html.style.background = "#0a0a0b";
     setCardFont(getComputedStyle(document.body).fontFamily);
 
+    const stage = $("stage");
+    const track = $("track");
+
     /* ---------- renderer ---------- */
-    const canvas = $<HTMLCanvasElement>("gl" as string) as unknown as HTMLCanvasElement;
-    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+    const canvas = $<HTMLCanvasElement>("gl");
+    const renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: !isMobile,
+      alpha: true,
+      powerPreference: "high-performance",
+    });
     renderer.setClearColor(0, 0);
     renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
     const scene = new THREE.Scene();
@@ -98,20 +107,24 @@ export function RibbonHero() {
     };
 
     /* ---------- cards (live canvas screens) ---------- */
-    const CARD_W = 2.1, CARD_H = 1.32, GAP = 0.03, STEP = CARD_W + GAP, NX = 28, NY = 3;
+    const CARD_W = 2.1, CARD_H = 1.32, GAP = 0.03, STEP = CARD_W + GAP;
+    const NX = isMobile ? 16 : 28;
+    const NY = isMobile ? 2 : 3;
+    const texScale = isMobile ? 0.5 : 1;
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
     const cards = CARD_DEFS.map((def, i) => {
       const cv = document.createElement("canvas");
-      cv.width = CARD_PX_W;
-      cv.height = CARD_PX_H;
+      cv.width = Math.round(CARD_PX_W * texScale);
+      cv.height = Math.round(CARD_PX_H * texScale);
       const ctx = cv.getContext("2d") as CanvasRenderingContext2D;
+      ctx.setTransform(texScale, 0, 0, texScale, 0, 0);
       def.draw(ctx, 0);
       const tex = new THREE.CanvasTexture(cv);
       tex.colorSpace = THREE.NoColorSpace;
       tex.minFilter = THREE.LinearFilter;
       tex.magFilter = THREE.LinearFilter;
       tex.generateMipmaps = false;
-      tex.anisotropy = maxAniso;
+      tex.anisotropy = isMobile ? Math.min(2, maxAniso) : maxAniso;
       const geo = new THREE.PlaneGeometry(1, 1, NX, NY);
       const mat = new THREE.ShaderMaterial({
         vertexShader: VS,
@@ -132,24 +145,15 @@ export function RibbonHero() {
       return { i, title: def.title, def, ctx, tex, geo, mat, mesh, rect: null as Rect | null };
     });
 
-    let fontsDone = false;
-    document.fonts?.ready.then(() => {
-      if (fontsDone) return;
-      setCardFont(getComputedStyle(document.body).fontFamily);
-      for (const c of cards) {
-        c.def.draw(c.ctx, 0);
-        c.tex.needsUpdate = true;
-      }
-    });
-
     /* ---------- layout ---------- */
     const GZ = 8;
     let W = 1, H = 1, asp = 1, cols = 3, rows = 2, tanH = 0.3153;
+    let lastW = 0, maxScroll = 1, forceRender = true;
     const resize = () => {
-      W = innerWidth;
-      H = innerHeight;
+      W = Math.max(1, stage.clientWidth || innerWidth);
+      H = Math.max(1, stage.clientHeight || innerHeight);
       asp = W / H;
-      renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+      renderer.setPixelRatio(Math.min(devicePixelRatio, isMobile ? 1.5 : 2));
       renderer.setSize(W, H, false);
       camera.aspect = asp;
       camera.fov = asp < 16 / 9 ? (Math.atan(0.561 / asp) * 360) / Math.PI : FOV;
@@ -157,10 +161,30 @@ export function RibbonHero() {
       tanH = Math.tan((camera.fov * Math.PI) / 360);
       cols = asp < 0.9 ? 2 : 3;
       rows = asp < 0.9 ? 3 : 2;
+      lastW = window.innerWidth;
+      maxScroll = Math.max(1, track.offsetHeight - H);
+      forceRender = true;
     };
-    addEventListener("resize", resize);
+    const onResize = () => {
+      if (isMobile && Math.abs(window.innerWidth - lastW) < 2) return;
+      resize();
+    };
+    addEventListener("resize", onResize);
     resize();
     buildPath();
+
+    let fontsDone = false;
+    document.fonts?.ready.then(() => {
+      if (fontsDone) return;
+      setCardFont(getComputedStyle(document.body).fontFamily);
+      for (const c of cards) {
+        c.ctx.setTransform(texScale, 0, 0, texScale, 0, 0);
+        c.def.draw(c.ctx, 0);
+        c.tex.needsUpdate = true;
+      }
+      forceRender = true;
+    });
+
     const grid = (i: number): Rect => {
       const vh = 2 * GZ * tanH, vw = vh * asp, gw = vw * (cols === 3 ? 0.74 : 0.88), gap = gw * 0.017;
       const cw = (gw - gap * (cols - 1)) / cols, ch = cw / (CARD_W / CARD_H), gh = ch * rows + gap * 1.6 * (rows - 1);
@@ -170,9 +194,8 @@ export function RibbonHero() {
 
     /* ---------- scroll ---------- */
     let target = 0, p = 0;
-    const track = $("track");
     const readScroll = () => {
-      target = clamp(scrollY / Math.max(1, track.offsetHeight - innerHeight));
+      target = clamp(scrollY / maxScroll);
     };
     addEventListener("scroll", readScroll, { passive: true });
     readScroll();
@@ -182,14 +205,17 @@ export function RibbonHero() {
     const poseRibbon = (c: (typeof cards)[number], head: number) => {
       const pos = c.geo.attributes.position as THREE.BufferAttribute;
       const centre = head - c.i * STEP;
-      for (let iy = 0; iy <= NY; iy++)
-        for (let ix = 0; ix <= NX; ix++) {
-          const k = iy * (NX + 1) + ix, lu = ix / NX - 0.5, lv = 0.5 - iy / NY;
-          at(centre + lu * CARD_W, op, ot);
-          up.copy(Y).addScaledVector(ot, -Y.dot(ot)).normalize();
+      const stride = NX + 1;
+      for (let ix = 0; ix <= NX; ix++) {
+        const lu = ix / NX - 0.5;
+        at(centre + lu * CARD_W, op, ot);
+        up.copy(Y).addScaledVector(ot, -Y.dot(ot)).normalize();
+        for (let iy = 0; iy <= NY; iy++) {
+          const lv = 0.5 - iy / NY;
           vp.copy(op).addScaledVector(up, lv * CARD_H);
-          pos.setXYZ(k, vp.x, vp.y, vp.z);
+          pos.setXYZ(iy * stride + ix, vp.x, vp.y, vp.z);
         }
+      }
       pos.needsUpdate = true;
     };
     const poseGrid = (c: (typeof cards)[number], q: number) => {
@@ -198,11 +224,17 @@ export function RibbonHero() {
       const dx = (g.c - (cols - 1) / 2) * 1.2, dy = g.r < rows / 2 ? 1 : -1;
       const ox = dx * g.vw * 0.62 * (1 - q), oy = dy * g.vh * (g.c === 1 ? 0.95 : 0.34) * (1 - q), tilt = (1 - q) * 0.22 * (g.c - 1 || 0.5) * dy;
       const cs = Math.cos(tilt), sn = Math.sin(tilt);
-      for (let iy = 0; iy <= NY; iy++)
-        for (let ix = 0; ix <= NX; ix++) {
-          const k = iy * (NX + 1) + ix, x = (ix / NX - 0.5) * g.w, y = (0.5 - iy / NY) * g.h;
-          pos.setXYZ(k, g.x + ox + x * cs - y * sn, g.y + oy + x * sn + y * cs, -GZ - (1 - q) * 0.6 * Math.sin((ix / NX) * Math.PI));
+      const stride = NX + 1;
+      const zCurve = (1 - q) * 0.6;
+      for (let ix = 0; ix <= NX; ix++) {
+        const u = ix / NX;
+        const x = (u - 0.5) * g.w;
+        const z = -GZ - zCurve * Math.sin(u * Math.PI);
+        for (let iy = 0; iy <= NY; iy++) {
+          const y = (0.5 - iy / NY) * g.h;
+          pos.setXYZ(iy * stride + ix, g.x + ox + x * cs - y * sn, g.y + oy + x * sn + y * cs, z);
         }
+      }
       pos.needsUpdate = true;
       c.rect = g;
     };
@@ -215,8 +247,11 @@ export function RibbonHero() {
       // headline runs right across the page in opposite directions
       const rise = 1 - out(span(pp, 0, 0.12));
       const run = mix(-50, 76, span(pp, 0, 0.58));
+      const hlA = String(1 - span(pp, 0.56, 0.66));
       l1.style.transform = `translate3d(${run}vw,${rise * 34}vh,0)`;
       l2.style.transform = `translate3d(${-run}vw,${rise * 34}vh,0)`;
+      l1.style.opacity = hlA;
+      l2.style.opacity = hlA;
       cap.style.opacity = String(1 - span(pp, 0.52, 0.57));
       cap.style.transform = `translate(-50%,calc(-50% + ${rise * 34}vh))`;
       const intro = String(1 - span(pp, 0, 0.05));
@@ -248,8 +283,8 @@ export function RibbonHero() {
       renderer.render(scene, camera);
     };
 
-    /* ---------- hover ---------- */
-    const stage = $("stage"), nameEl = $("name");
+    /* ---------- hover (desktop only) ---------- */
+    const nameEl = $("name");
     const onMove = (e: PointerEvent) => {
       let hit: (typeof cards)[number] | null = null;
       if (p > 0.86) {
@@ -267,34 +302,55 @@ export function RibbonHero() {
         nameEl.style.transform = `translate(${e.clientX + 14}px,${e.clientY + 16}px)`;
       }
     };
-    stage.addEventListener("pointermove", onMove);
+    if (!isMobile) stage.addEventListener("pointermove", onMove);
 
     /* ---------- loop ---------- */
-    let raf = 0, frame = 0;
+    let raf = 0;
     const t0 = performance.now();
-    const loop = () => {
-      p += (target - p) * 0.09;
+    let lastNow = t0;
+    let lastDrawNow = 0;
+    let drawCursor = 0;
+    let lastRenderedP = -1;
+    const drawInterval = isMobile ? 120 : 45;
+    const loop = (now: number) => {
+      const dt = Math.min(Math.max((now - lastNow) / 1000, 0.001), 0.05);
+      lastNow = now;
+      const alpha = 1 - Math.exp(-5.8 * dt);
+      p += (target - p) * alpha;
       if (Math.abs(target - p) < 0.00005) p = target;
-      // live screens redraw only while their card is visible
-      if (frame++ % 2 === 0) {
-        const time = (performance.now() - t0) / 1000;
-        for (const c of cards) {
-          if (!c.mesh.visible) continue;
-          c.def.draw(c.ctx, time);
-          c.tex.needsUpdate = true;
+
+      const scrollingFast = Math.abs(target - p) > 0.006;
+      let texDirty = false;
+      if ((!isMobile || !scrollingFast) && now - lastDrawNow >= drawInterval) {
+        const time = (now - t0) / 1000;
+        for (let tries = 0; tries < cards.length; tries++) {
+          const c = cards[drawCursor % cards.length];
+          drawCursor++;
+          if (c.mesh.visible) {
+            c.def.draw(c.ctx, time);
+            c.tex.needsUpdate = true;
+            texDirty = true;
+            lastDrawNow = now;
+            break;
+          }
         }
       }
-      render();
+
+      if (forceRender || texDirty || Math.abs(p - lastRenderedP) > 0.00002) {
+        render();
+        lastRenderedP = p;
+        forceRender = false;
+      }
       raf = requestAnimationFrame(loop);
     };
-    loop();
+    loop(t0);
 
     return () => {
       fontsDone = true;
       cancelAnimationFrame(raf);
-      removeEventListener("resize", resize);
+      removeEventListener("resize", onResize);
       removeEventListener("scroll", readScroll);
-      stage.removeEventListener("pointermove", onMove);
+      if (!isMobile) stage.removeEventListener("pointermove", onMove);
       for (const c of cards) {
         c.geo.dispose();
         c.mat.dispose();

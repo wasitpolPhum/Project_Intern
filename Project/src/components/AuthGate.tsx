@@ -238,7 +238,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
             <span>เข้าสู่ระบบอย่างปลอดภัยผ่าน Supabase Auth</span>
           </div>
           <Link
-            href="/intro"
+            href="/"
             className="inline-flex items-center gap-1.5 text-slate-500 transition hover:text-[#1E3A8A]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />

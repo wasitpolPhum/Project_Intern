@@ -185,12 +185,8 @@ function drawKanban(c: Ctx, t: number) {
   const y0 = 218 + 2 * 112;
   const x = x0 + (x1 - x0) * m;
   const lift = Math.sin(m * Math.PI) * 18;
-  c.save();
-  c.shadowColor = "rgba(15,23,42,.22)";
-  c.shadowBlur = 24 * (0.4 + Math.sin(m * Math.PI));
-  c.shadowOffsetY = 8;
+  rr(c, x + 2, y0 - lift + 8, cw - 24, 98, 14, "rgba(15,23,42,.12)");
   rr(c, x, y0 - lift, cw - 24, 98, 14, WHITE);
-  c.restore();
   rr(c, x, y0 - lift, cw - 24, 98, 14, undefined, m > 0 && m < 1 ? NAVY : undefined);
   chip(c, "ด่วน", x + 14, y0 - lift + 24, WHITE, RED, 13);
   tx(c, "แก้ไขสไลด์ตามคอมเมนต์", x + 14, y0 - lift + 56, 17, INK, 700);
