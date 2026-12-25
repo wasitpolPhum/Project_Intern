@@ -7,9 +7,11 @@ import {
   BookOpen,
   CheckSquare,
   FileText,
+  GitCommitHorizontal,
   Megaphone,
   MessageSquare,
   Search,
+  UserCheck,
   X,
 } from "lucide-react";
 import { useWorkspace } from "@/context/WorkspaceContext";
@@ -20,7 +22,14 @@ interface GlobalSearchModalProps {
   onSelectTask: (taskId: string) => void;
 }
 
-type SearchCategory = "all" | "tasks" | "messages" | "files" | "announcements" | "knowledge";
+type SearchCategory =
+  | "all"
+  | "tasks"
+  | "messages"
+  | "files"
+  | "announcements"
+  | "knowledge"
+  | "decisions";
 
 export function GlobalSearchModal({
   open,
@@ -36,6 +45,8 @@ export function GlobalSearchModal({
     announcements,
     knowledgeDocs,
     projectArchives,
+    decisionLogs,
+    handovers,
     departments,
     members,
   } = useWorkspace();
@@ -100,6 +111,28 @@ export function GlobalSearchModal({
       );
     });
 
+    const matchedDecisions = decisionLogs.filter((d) => {
+      if (deptFilter !== "all" && d.departmentId && d.departmentId !== deptFilter)
+        return false;
+      if (!q) return true;
+      return (
+        d.topic.toLowerCase().includes(q) ||
+        d.decision.toLowerCase().includes(q) ||
+        (d.reason ?? "").toLowerCase().includes(q)
+      );
+    });
+
+    const matchedHandovers = handovers.filter((h) => {
+      if (deptFilter !== "all" && h.departmentId && h.departmentId !== deptFilter)
+        return false;
+      if (!q) return true;
+      return (
+        h.notes.toLowerCase().includes(q) ||
+        h.commonIssues.toLowerCase().includes(q) ||
+        h.keyContacts.toLowerCase().includes(q)
+      );
+    });
+
     return {
       tasks: matchedTasks.slice(0, 6),
       messages: matchedMessages.slice(0, 6),
@@ -107,6 +140,8 @@ export function GlobalSearchModal({
       announcements: matchedAnnouncements.slice(0, 4),
       knowledge: matchedKnowledge.slice(0, 4),
       archives: matchedArchives.slice(0, 4),
+      decisions: matchedDecisions.slice(0, 4),
+      handovers: matchedHandovers.slice(0, 4),
     };
   }, [
     query,
@@ -118,6 +153,8 @@ export function GlobalSearchModal({
     announcements,
     knowledgeDocs,
     projectArchives,
+    decisionLogs,
+    handovers,
   ]);
 
   if (!open) return null;
@@ -154,7 +191,8 @@ export function GlobalSearchModal({
               { id: "messages", label: "ข้อความแชท" },
               { id: "files", label: "ไฟล์เอกสาร" },
               { id: "announcements", label: "ประกาศ" },
-              { id: "knowledge", label: "คลังความรู้ & Archive" },
+              { id: "knowledge", label: "คู่มือ" },
+              { id: "decisions", label: "การตัดสินใจ & ส่งต่อ" },
             ].map((c) => (
               <button
                 key={c.id}
@@ -358,6 +396,52 @@ export function GlobalSearchModal({
                     </span>
                   </button>
                 ))}
+              </div>
+            )}
+
+          {show("decisions") &&
+            (results.decisions.length > 0 || results.handovers.length > 0) && (
+              <div className="space-y-2">
+                <h4 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-400">
+                  <GitCommitHorizontal className="h-3.5 w-3.5 text-[#109B68]" />
+                  บันทึกการตัดสินใจ & ส่งต่องาน (Handover)
+                </h4>
+                {results.decisions.map((d) => (
+                  <button
+                    key={d.id}
+                    onClick={() => {
+                      router.push("/knowledge?tab=decisions");
+                      onClose();
+                    }}
+                    className="block w-full rounded-xl border border-slate-100 bg-white px-3.5 py-2.5 text-left hover:border-emerald-300 hover:bg-emerald-50/40"
+                  >
+                    <p className="text-sm font-semibold text-slate-900">{d.topic}</p>
+                    <p className="text-xs text-[#0D875A]">
+                      {d.date} · ข้อสรุป: {d.decision}
+                    </p>
+                  </button>
+                ))}
+                {results.handovers.map((h) => {
+                  const departing = members.find((m) => m.id === h.departingMemberId);
+                  return (
+                    <button
+                      key={h.id}
+                      onClick={() => {
+                        router.push("/knowledge?tab=handover");
+                        onClose();
+                      }}
+                      className="block w-full rounded-xl border border-slate-100 bg-white px-3.5 py-2.5 text-left hover:border-emerald-300 hover:bg-emerald-50/40"
+                    >
+                      <p className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
+                        <UserCheck className="h-3.5 w-3.5 text-[#109B68]" />
+                        ส่งต่องานจาก {departing?.name ?? "สมาชิก"}
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        งาน {h.taskIds.length} · ไฟล์ {h.fileIds.length} · {h.notes}
+                      </p>
+                    </button>
+                  );
+                })}
               </div>
             )}
         </div>

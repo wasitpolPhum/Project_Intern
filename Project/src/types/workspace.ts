@@ -5,6 +5,7 @@ export type TaskStatus =
   | "In Progress"
   | "Pending Review"
   | "Revision Required"
+  | "Blocked"
   | "Completed"
   | "On Hold";
 
@@ -85,6 +86,9 @@ export interface Task {
   code: string;
   title: string;
   description: string;
+  objective?: string;
+  reviewerId?: string;
+  blockedReason?: string;
   departmentId: string;
   projectName: string;
   createdById: string;
@@ -202,13 +206,57 @@ export interface CalendarEvent {
 export interface KnowledgeDoc {
   id: string;
   title: string;
-  category: "SOP" | "Onboarding" | "Playbook" | "Policy";
+  category:
+    | "SOP"
+    | "FAQ"
+    | "Troubleshooting"
+    | "Onboarding"
+    | "Playbook"
+    | "Policy";
   departmentId: string;
   authorId: string;
+  ownerId?: string;
+  approverId?: string;
+  reviewDate?: string;
   updatedAt: string;
   readTime: string;
   summary: string;
   sections: { heading: string; body: string }[];
+}
+
+export interface DecisionLog {
+  id: string;
+  departmentId?: string;
+  taskId?: string;
+  date: string;
+  topic: string;
+  decision: string;
+  reason?: string;
+  approverId?: string;
+  createdById?: string;
+}
+
+export interface HandoverChecklistItem {
+  id: string;
+  label: string;
+  done: boolean;
+}
+
+export interface HandoverRecord {
+  id: string;
+  departmentId?: string;
+  departingMemberId: string;
+  successorMemberId?: string;
+  status: "Draft" | "Pending Approval" | "Approved";
+  notes: string;
+  keyContacts: string;
+  commonIssues: string;
+  taskIds: string[];
+  fileIds: string[];
+  checklist: HandoverChecklistItem[];
+  approvedById?: string;
+  approvedAt?: string;
+  createdAt?: string;
 }
 
 export interface ProjectArchive {

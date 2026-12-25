@@ -43,6 +43,8 @@ export function CreateTaskModal({
   const [quickGroupName, setQuickGroupName] = useState("");
   const [quickGroupCategory, setQuickGroupCategory] = useState("งานมหาวิทยาลัย");
   const [showMore, setShowMore] = useState(false);
+  const [objective, setObjective] = useState("");
+  const [reviewerId, setReviewerId] = useState("");
   const [projectName, setProjectName] = useState("General Operations");
   const [priority, setPriority] = useState<TaskPriority>("Medium");
   const [dueDate, setDueDate] = useState(initialDueDate);
@@ -122,6 +124,8 @@ export function CreateTaskModal({
     const task = createTask({
       title: title.trim(),
       description: description.trim(),
+      objective: objective.trim() || undefined,
+      reviewerId: reviewerId || undefined,
       departmentId,
       projectName,
       assigneeIds,
@@ -425,6 +429,24 @@ export function CreateTaskModal({
                   placeholder="รายละเอียดเพิ่มเติมหรือลิงก์อ้างอิง..."
                   className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs outline-none focus:border-blue-600"
                 />
+                <input
+                  value={objective}
+                  onChange={(e) => setObjective(e.target.value)}
+                  placeholder="เป้าหมายของงาน / ผลลัพธ์ที่ต้องการ (Objective)"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs outline-none focus:border-[#109B68]"
+                />
+                <select
+                  value={reviewerId}
+                  onChange={(e) => setReviewerId(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs outline-none focus:border-[#109B68]"
+                >
+                  <option value="">ผู้ตรวจสอบ (ไม่ระบุ = ผู้สั่งงาน)</option>
+                  {members.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name} ({m.role})
+                    </option>
+                  ))}
+                </select>
                 <input
                   value={projectName}
                   onChange={(e) => setProjectName(e.target.value)}

@@ -18,7 +18,9 @@ import {
   Channel,
   ChatAttachment,
   ChatMessage,
+  DecisionLog,
   Department,
+  HandoverRecord,
   KnowledgeDoc,
   Member,
   NotificationItem,
@@ -43,6 +45,8 @@ interface WorkspaceState {
   calendarEvents: CalendarEvent[];
   knowledgeDocs: KnowledgeDoc[];
   projectArchives: ProjectArchive[];
+  decisionLogs: DecisionLog[];
+  handovers: HandoverRecord[];
   notifications: NotificationItem[];
   activityLogs: ActivityLog[];
 }
@@ -50,6 +54,8 @@ interface WorkspaceState {
 interface NewTaskInput {
   title: string;
   description: string;
+  objective?: string;
+  reviewerId?: string;
   departmentId: string;
   projectName: string;
   assigneeIds: string[];
@@ -111,6 +117,10 @@ interface WorkspaceContextValue extends WorkspaceState {
   createTask: (input: NewTaskInput) => Task;
   updateTaskStatus: (taskId: string, status: TaskStatus) => void;
   updateTaskAssignees: (taskId: string, assigneeIds: string[]) => void;
+  updateTaskMeta: (
+    taskId: string,
+    patch: { objective?: string; reviewerId?: string; blockedReason?: string }
+  ) => void;
   toggleSubtask: (taskId: string, subtaskId: string) => void;
   addSubtask: (taskId: string, title: string) => void;
   toggleMyDay: (taskId: string) => void;
@@ -167,8 +177,23 @@ interface WorkspaceContextValue extends WorkspaceState {
     category: KnowledgeDoc["category"],
     departmentId: string,
     summary: string,
-    body: string
+    body: string,
+    meta?: { ownerId?: string; approverId?: string; reviewDate?: string }
   ) => void;
+  addProjectArchive: (input: Omit<ProjectArchive, "id">) => void;
+  addDecisionLog: (input: Omit<DecisionLog, "id">) => void;
+  createHandover: (input: {
+    departingMemberId: string;
+    successorMemberId?: string;
+    departmentId: string;
+    notes: string;
+    keyContacts: string;
+    commonIssues: string;
+    taskIds: string[];
+    fileIds: string[];
+  }) => void;
+  toggleHandoverChecklist: (handoverId: string, itemId: string) => void;
+  approveHandover: (handoverId: string) => void;
   markNotificationRead: (id: string) => void;
   markAllNotificationsRead: () => void;
 }
@@ -186,9 +211,48 @@ function getEmptyState(): WorkspaceState {
     calendarEvents: [],
     knowledgeDocs: [],
     projectArchives: [],
+    decisionLogs: [],
+    handovers: [],
     notifications: [],
     activityLogs: [],
   };
+}
+
+const ORG_HUB_STORAGE_KEY = "workspace_org_hub_v1";
+
+function loadLocalOrgHub(): {
+  decisionLogs: DecisionLog[];
+  handovers: HandoverRecord[];
+  projectArchives: ProjectArchive[];
+} {
+  if (typeof window === "undefined") {
+    return { decisionLogs: [], handovers: [], projectArchives: [] };
+  }
+  try {
+    const raw = window.localStorage.getItem(ORG_HUB_STORAGE_KEY);
+    if (!raw) return { decisionLogs: [], handovers: [], projectArchives: [] };
+    const parsed = JSON.parse(raw);
+    return {
+      decisionLogs: Array.isArray(parsed.decisionLogs) ? parsed.decisionLogs : [],
+      handovers: Array.isArray(parsed.handovers) ? parsed.handovers : [],
+      projectArchives: Array.isArray(parsed.projectArchives) ? parsed.projectArchives : [],
+    };
+  } catch {
+    return { decisionLogs: [], handovers: [], projectArchives: [] };
+  }
+}
+
+function saveLocalOrgHub(data: {
+  decisionLogs: DecisionLog[];
+  handovers: HandoverRecord[];
+  projectArchives: ProjectArchive[];
+}) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(ORG_HUB_STORAGE_KEY, JSON.stringify(data));
+  } catch {
+    // ignore storage quota errors
+  }
 }
 
 const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
@@ -225,7 +289,18 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         announcements: remote.announcements,
         calendarEvents: remote.calendarEvents,
         knowledgeDocs: remote.knowledgeDocs,
-        projectArchives: remote.projectArchives,
+        projectArchives:
+          remote.projectArchives.length > 0
+            ? remote.projectArchives
+            : loadLocalOrgHub().projectArchives,
+        decisionLogs:
+          remote.decisionLogs.length > 0
+            ? remote.decisionLogs
+            : loadLocalOrgHub().decisionLogs,
+        handovers:
+          remote.handovers.length > 0
+            ? remote.handovers
+            : loadLocalOrgHub().handovers,
         notifications: remote.notifications,
         activityLogs: remote.activityLogs,
       }));
@@ -821,6 +896,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       code: `TASK-${nextNum}`,
       title: input.title,
       description: input.description,
+      objective: input.objective?.trim() || undefined,
+      reviewerId: input.reviewerId || undefined,
       departmentId: input.departmentId,
       projectName: input.projectName || "General Operations",
       createdById: currentUser.id,
@@ -907,6 +984,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       project_name: newTask.projectName,
       title: newTask.title,
       description: newTask.description,
+      objective: newTask.objective ?? null,
+      reviewer_id: newTask.reviewerId ?? null,
       priority: newTask.priority,
       status: newTask.status,
       start_date: newTask.startDate,
@@ -967,10 +1046,38 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
           { id: input.sourceMessageId },
           { linked_task_id: newTaskId }
         );
+        await syncInsert("task_message_links", {
+          id: `tml-${Date.now()}`,
+          workspace_id: "ws-main",
+          task_id: newTaskId,
+          message_id: input.sourceMessageId,
+          created_by_id: currentUser.id,
+        });
       }
     });
 
     return newTask;
+  };
+
+  const updateTaskMeta = (
+    taskId: string,
+    patch: { objective?: string; reviewerId?: string; blockedReason?: string }
+  ) => {
+    setState((prev) => ({
+      ...prev,
+      tasks: prev.tasks.map((t) =>
+        t.id === taskId ? { ...t, ...patch } : t
+      ),
+    }));
+    const dbPatch: Record<string, unknown> = {};
+    if (patch.objective !== undefined) dbPatch.objective = patch.objective;
+    if (patch.reviewerId !== undefined)
+      dbPatch.reviewer_id = patch.reviewerId || null;
+    if (patch.blockedReason !== undefined)
+      dbPatch.blocked_reason = patch.blockedReason;
+    if (Object.keys(dbPatch).length > 0) {
+      void syncUpdate("tasks", { id: taskId }, dbPatch);
+    }
   };
 
   const updateTaskStatus = (taskId: string, status: TaskStatus) => {
@@ -1905,7 +2012,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     category: KnowledgeDoc["category"],
     departmentId: string,
     summary: string,
-    body: string
+    body: string,
+    meta?: { ownerId?: string; approverId?: string; reviewDate?: string }
   ) => {
     const doc: KnowledgeDoc = {
       id: `kb-${Date.now()}`,
@@ -1913,6 +2021,9 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       category,
       departmentId,
       authorId: currentUser.id,
+      ownerId: meta?.ownerId || currentUser.id,
+      approverId: meta?.approverId || undefined,
+      reviewDate: meta?.reviewDate || undefined,
       updatedAt: nowLabel(),
       readTime: "3 นาที",
       summary: summary.trim(),
@@ -1927,12 +2038,184 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       workspace_id: "ws-main",
       title: doc.title,
       category: doc.category,
-      department_id: doc.departmentId,
+      department_id: doc.departmentId || null,
       author_id: doc.authorId,
+      owner_id: doc.ownerId ?? null,
+      approver_id: doc.approverId ?? null,
+      review_date: doc.reviewDate ?? null,
       updated_at_label: doc.updatedAt,
       read_time: doc.readTime,
       summary: doc.summary,
       sections_json: doc.sections,
+    });
+  };
+
+  const addProjectArchive = (input: Omit<ProjectArchive, "id">) => {
+    const rec: ProjectArchive = {
+      ...input,
+      id: `arch-${Date.now()}`,
+    };
+    setState((prev) => {
+      const nextArchives = [rec, ...prev.projectArchives];
+      saveLocalOrgHub({
+        decisionLogs: prev.decisionLogs,
+        handovers: prev.handovers,
+        projectArchives: nextArchives,
+      });
+      return { ...prev, projectArchives: nextArchives };
+    });
+    void syncInsert("project_archives", {
+      id: rec.id,
+      workspace_id: "ws-main",
+      project_name: rec.projectName,
+      department_id: rec.departmentId || null,
+      start_date: rec.startDate,
+      completed_date: rec.completedDate,
+      lead_id: rec.leadId,
+      member_ids: rec.memberIds,
+      total_tasks: rec.totalTasks,
+      completed_tasks: rec.completedTasks,
+      summary: rec.summary,
+      key_decisions: rec.keyDecisions,
+      deliverables: rec.deliverables,
+      chat_highlights: rec.chatHighlights,
+    });
+  };
+
+  const addDecisionLog = (input: Omit<DecisionLog, "id">) => {
+    const rec: DecisionLog = {
+      ...input,
+      id: `dec-${Date.now()}`,
+      createdById: input.createdById || currentUser.id,
+    };
+    setState((prev) => {
+      const nextDecisions = [rec, ...prev.decisionLogs];
+      saveLocalOrgHub({
+        decisionLogs: nextDecisions,
+        handovers: prev.handovers,
+        projectArchives: prev.projectArchives,
+      });
+      return { ...prev, decisionLogs: nextDecisions };
+    });
+    void syncInsert("decision_logs", {
+      id: rec.id,
+      workspace_id: "ws-main",
+      department_id: rec.departmentId || null,
+      task_id: rec.taskId || null,
+      date: rec.date,
+      topic: rec.topic,
+      decision: rec.decision,
+      reason: rec.reason ?? null,
+      approver_id: rec.approverId || null,
+      created_by_id: rec.createdById || null,
+    });
+  };
+
+  const createHandover = (input: {
+    departingMemberId: string;
+    successorMemberId?: string;
+    departmentId: string;
+    notes: string;
+    keyContacts: string;
+    commonIssues: string;
+    taskIds: string[];
+    fileIds: string[];
+  }) => {
+    const checklist = [
+      { id: `ho-c1-${Date.now()}`, label: "รวบรวมงานที่รับผิดชอบ", done: input.taskIds.length > 0 },
+      { id: `ho-c2-${Date.now()}`, label: "รวบรวมเอกสารและไฟล์สำคัญ", done: input.fileIds.length > 0 },
+      { id: `ho-c3-${Date.now()}`, label: "บันทึกความรู้และข้อควรระวัง", done: Boolean(input.commonIssues.trim() || input.keyContacts.trim()) },
+      { id: `ho-c4-${Date.now()}`, label: "เลือกผู้รับช่วงงาน", done: Boolean(input.successorMemberId) },
+      { id: `ho-c5-${Date.now()}`, label: "ตรวจสอบและอนุมัติการส่งต่อ", done: false },
+    ];
+    const rec: HandoverRecord = {
+      id: `ho-${Date.now()}`,
+      departmentId: input.departmentId || undefined,
+      departingMemberId: input.departingMemberId,
+      successorMemberId: input.successorMemberId || undefined,
+      status: "Pending Approval",
+      notes: input.notes.trim(),
+      keyContacts: input.keyContacts.trim(),
+      commonIssues: input.commonIssues.trim(),
+      taskIds: input.taskIds,
+      fileIds: input.fileIds,
+      checklist,
+      createdAt: nowLabel(),
+    };
+    setState((prev) => {
+      const nextHandovers = [rec, ...prev.handovers];
+      saveLocalOrgHub({
+        decisionLogs: prev.decisionLogs,
+        handovers: nextHandovers,
+        projectArchives: prev.projectArchives,
+      });
+      return { ...prev, handovers: nextHandovers };
+    });
+    void syncInsert("handovers", {
+      id: rec.id,
+      workspace_id: "ws-main",
+      department_id: rec.departmentId || null,
+      departing_member_id: rec.departingMemberId,
+      successor_member_id: rec.successorMemberId || null,
+      status: rec.status,
+      notes: rec.notes,
+      key_contacts: rec.keyContacts,
+      common_issues: rec.commonIssues,
+      task_ids: rec.taskIds,
+      file_ids: rec.fileIds,
+      checklist: rec.checklist,
+    });
+  };
+
+  const toggleHandoverChecklist = (handoverId: string, itemId: string) => {
+    setState((prev) => {
+      const nextHandovers = prev.handovers.map((h) => {
+        if (h.id !== handoverId) return h;
+        const checklist = h.checklist.map((c) =>
+          c.id === itemId ? { ...c, done: !c.done } : c
+        );
+        void syncUpdate("handovers", { id: handoverId }, { checklist });
+        return { ...h, checklist };
+      });
+      saveLocalOrgHub({
+        decisionLogs: prev.decisionLogs,
+        handovers: nextHandovers,
+        projectArchives: prev.projectArchives,
+      });
+      return { ...prev, handovers: nextHandovers };
+    });
+  };
+
+  const approveHandover = (handoverId: string) => {
+    const approvedAt = nowLabel();
+    setState((prev) => {
+      const nextHandovers = prev.handovers.map((h) => {
+        if (h.id !== handoverId) return h;
+        const checklist = h.checklist.map((c) => ({ ...c, done: true }));
+        void syncUpdate(
+          "handovers",
+          { id: handoverId },
+          {
+            status: "Approved",
+            checklist,
+            approved_by_id: currentUser.id,
+            approved_at: approvedAt,
+          }
+        );
+        return {
+          ...h,
+          status: "Approved" as const,
+          checklist,
+          approvedById: currentUser.id,
+          approvedAt,
+        };
+      });
+      saveLocalOrgHub({
+        decisionLogs: prev.decisionLogs,
+        handovers: nextHandovers,
+        projectArchives: prev.projectArchives,
+      });
+      return { ...prev, handovers: nextHandovers };
     });
   };
 
@@ -1983,6 +2266,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         createTask,
         updateTaskStatus,
         updateTaskAssignees,
+        updateTaskMeta,
         toggleSubtask,
         addSubtask,
         toggleMyDay,
@@ -2004,6 +2288,11 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         uploadFileVersion,
         addCalendarEvent,
         addKnowledgeDoc,
+        addProjectArchive,
+        addDecisionLog,
+        createHandover,
+        toggleHandoverChecklist,
+        approveHandover,
         markNotificationRead,
         markAllNotificationsRead,
       }}

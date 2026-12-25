@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import {
   AlertCircle,
+  AlertOctagon,
   Calendar,
   CheckCircle2,
   CheckSquare,
@@ -37,6 +38,7 @@ const ALL_STATUSES: TaskStatus[] = [
   "In Progress",
   "Pending Review",
   "Revision Required",
+  "Blocked",
   "Completed",
   "On Hold",
 ];
@@ -50,6 +52,7 @@ export function TaskModal({ taskId, onClose }: TaskModalProps) {
     currentUser,
     updateTaskStatus,
     updateTaskAssignees,
+    updateTaskMeta,
     toggleSubtask,
     addSubtask,
     addTaskComment,
@@ -172,6 +175,7 @@ export function TaskModal({ taskId, onClose }: TaskModalProps) {
                   "In Progress": "กำลังทำ (In Progress)",
                   "Pending Review": "รอตรวจสอบ (Pending Review)",
                   "Revision Required": "ต้องแก้ไข (Revision Required)",
+                  Blocked: "ติดปัญหา (Blocked)",
                   Completed: "เสร็จสิ้น (Completed)",
                   "On Hold": "พักไว้ก่อน (On Hold)",
                 };
@@ -255,8 +259,60 @@ export function TaskModal({ taskId, onClose }: TaskModalProps) {
                   รายละเอียดงาน
                 </h3>
                 <p className="rounded-xl border border-slate-100 bg-slate-50 p-4 text-sm leading-relaxed text-slate-700">
-                  {task.description}
+                  {task.description || "—"}
                 </p>
+              </div>
+
+              {task.status === "Blocked" && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 p-4">
+                  <div className="mb-2 flex items-center gap-2 text-xs font-bold text-rose-700">
+                    <AlertOctagon className="h-4 w-4 shrink-0" />
+                    <span>งานติดปัญหา (Blocked) — แจ้งสาเหตุให้หัวหน้าทีมทราบ</span>
+                  </div>
+                  <input
+                    value={task.blockedReason ?? ""}
+                    onChange={(e) =>
+                      updateTaskMeta(task.id, { blockedReason: e.target.value })
+                    }
+                    placeholder="ระบุสาเหตุที่ติดปัญหา หรือสิ่งที่ต้องรอ..."
+                    className="w-full rounded-lg border border-rose-200 bg-white px-3 py-2 text-xs text-slate-800 outline-none focus:border-rose-400"
+                  />
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-bold uppercase tracking-wider text-slate-400">
+                    เป้าหมายของงาน (Objective)
+                  </label>
+                  <input
+                    value={task.objective ?? ""}
+                    onChange={(e) =>
+                      updateTaskMeta(task.id, { objective: e.target.value })
+                    }
+                    placeholder="ผลลัพธ์ที่ต้องการจากงานนี้..."
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 outline-none focus:border-[#109B68]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-bold uppercase tracking-wider text-slate-400">
+                    ผู้ตรวจสอบ (Reviewer)
+                  </label>
+                  <select
+                    value={task.reviewerId ?? ""}
+                    onChange={(e) =>
+                      updateTaskMeta(task.id, { reviewerId: e.target.value })
+                    }
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-800 outline-none focus:border-[#109B68]"
+                  >
+                    <option value="">ไม่ระบุผู้ตรวจสอบ (ใช้ผู้สั่งงาน)</option>
+                    {members.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name} ({m.role})
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
               <div>

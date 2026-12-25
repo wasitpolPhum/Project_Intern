@@ -5,7 +5,9 @@ import {
   CalendarEvent,
   Channel,
   ChatMessage,
+  DecisionLog,
   Department,
+  HandoverRecord,
   KnowledgeDoc,
   Member,
   NotificationItem,
@@ -26,6 +28,8 @@ export interface SupabaseHydrationPayload {
   calendarEvents: CalendarEvent[];
   knowledgeDocs: KnowledgeDoc[];
   projectArchives: ProjectArchive[];
+  decisionLogs: DecisionLog[];
+  handovers: HandoverRecord[];
   notifications: NotificationItem[];
   activityLogs: ActivityLog[];
 }
@@ -207,6 +211,8 @@ export async function fetchWorkspaceFromSupabase(): Promise<SupabaseHydrationPay
       archRes,
       notiRes,
       logsRes,
+      decisionRes,
+      handoverRes,
     ] = await Promise.all([
       supabase.from("profiles").select("*").order("created_at", { ascending: true }),
       supabase.from("departments").select("*").order("name", { ascending: true }),
@@ -230,6 +236,8 @@ export async function fetchWorkspaceFromSupabase(): Promise<SupabaseHydrationPay
       supabase.from("project_archives").select("*"),
       supabase.from("notifications").select("*").order("created_at", { ascending: false }),
       supabase.from("activity_logs").select("*").order("created_at", { ascending: false }),
+      supabase.from("decision_logs").select("*").order("created_at", { ascending: false }),
+      supabase.from("handovers").select("*").order("created_at", { ascending: false }),
     ]);
 
     if (tasksRes.error || profilesRes.error || deptsRes.error) {
@@ -292,6 +300,9 @@ export async function fetchWorkspaceFromSupabase(): Promise<SupabaseHydrationPay
       code: t.code,
       title: t.title,
       description: t.description ?? "",
+      objective: t.objective ?? undefined,
+      reviewerId: t.reviewer_id ?? undefined,
+      blockedReason: t.blocked_reason ?? undefined,
       departmentId: t.department_id ?? "",
       projectName: t.project_name ?? "General Operations",
       createdById: t.created_by_id,
@@ -434,6 +445,9 @@ export async function fetchWorkspaceFromSupabase(): Promise<SupabaseHydrationPay
       category: k.category,
       departmentId: k.department_id,
       authorId: k.author_id,
+      ownerId: k.owner_id ?? undefined,
+      approverId: k.approver_id ?? undefined,
+      reviewDate: k.review_date ?? undefined,
       updatedAt: k.updated_at_label,
       readTime: k.read_time,
       summary: k.summary,
@@ -475,6 +489,39 @@ export async function fetchWorkspaceFromSupabase(): Promise<SupabaseHydrationPay
       timestamp: l.timestamp_label,
     }));
 
+    const decisionLogs: DecisionLog[] = decisionRes.error
+      ? []
+      : (decisionRes.data ?? []).map((d) => ({
+          id: d.id,
+          departmentId: d.department_id ?? undefined,
+          taskId: d.task_id ?? undefined,
+          date: d.date,
+          topic: d.topic,
+          decision: d.decision,
+          reason: d.reason ?? undefined,
+          approverId: d.approver_id ?? undefined,
+          createdById: d.created_by_id ?? undefined,
+        }));
+
+    const handovers: HandoverRecord[] = handoverRes.error
+      ? []
+      : (handoverRes.data ?? []).map((h) => ({
+          id: h.id,
+          departmentId: h.department_id ?? undefined,
+          departingMemberId: h.departing_member_id,
+          successorMemberId: h.successor_member_id ?? undefined,
+          status: h.status ?? "Draft",
+          notes: h.notes ?? "",
+          keyContacts: h.key_contacts ?? "",
+          commonIssues: h.common_issues ?? "",
+          taskIds: Array.isArray(h.task_ids) ? h.task_ids : [],
+          fileIds: Array.isArray(h.file_ids) ? h.file_ids : [],
+          checklist: Array.isArray(h.checklist) ? h.checklist : [],
+          approvedById: h.approved_by_id ?? undefined,
+          approvedAt: h.approved_at ?? undefined,
+          createdAt: h.created_at ?? undefined,
+        }));
+
     return {
       members,
       departments,
@@ -486,6 +533,8 @@ export async function fetchWorkspaceFromSupabase(): Promise<SupabaseHydrationPay
       calendarEvents,
       knowledgeDocs,
       projectArchives,
+      decisionLogs,
+      handovers,
       notifications,
       activityLogs,
     };

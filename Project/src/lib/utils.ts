@@ -41,6 +41,13 @@ export function getStatusStyle(status: TaskStatus): {
         dot: "bg-rose-500",
         border: "border-rose-200",
       };
+    case "Blocked":
+      return {
+        bg: "bg-rose-50",
+        text: "text-rose-700",
+        dot: "bg-rose-600",
+        border: "border-rose-200",
+      };
     case "Completed":
       return {
         bg: "bg-emerald-50",
@@ -94,4 +101,45 @@ export function formatThaiShortDate(isoDate: string): string {
 
 export function cn(...classes: Array<string | false | null | undefined>): string {
   return classes.filter(Boolean).join(" ");
+}
+
+/** Parses Thai relative dates (e.g., วันนี้, พรุ่งนี้, วันศุกร์) into YYYY-MM-DD. */
+export function parseThaiRelativeDate(text: string): string | null {
+  if (!text) return null;
+  const now = new Date();
+  const toIso = (d: Date) => {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  };
+  if (text.includes("วันนี้")) return toIso(now);
+  if (text.includes("พรุ่งนี้")) {
+    const next = new Date(now);
+    next.setDate(now.getDate() + 1);
+    return toIso(next);
+  }
+  if (text.includes("มะรืน")) {
+    const next = new Date(now);
+    next.setDate(now.getDate() + 2);
+    return toIso(next);
+  }
+  const dayMap: Array<[RegExp, number]> = [
+    [/วันอาทิตย์/, 0],
+    [/วันจันทร์/, 1],
+    [/วันอังคาร/, 2],
+    [/วันพุธ/, 3],
+    [/วันพฤหัส(บดี)?/, 4],
+    [/วันศุกร์/, 5],
+    [/วันเสาร์/, 6],
+  ];
+  for (const [re, targetDow] of dayMap) {
+    if (re.test(text)) {
+      const diff = (targetDow - now.getDay() + 7) % 7 || 7;
+      const next = new Date(now);
+      next.setDate(now.getDate() + diff);
+      return toIso(next);
+    }
+  }
+  return null;
 }

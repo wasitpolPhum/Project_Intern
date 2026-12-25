@@ -37,11 +37,12 @@ interface AIMessage {
 }
 
 const SUGGESTED_PROMPTS = [
+  "พนักงานใหม่ต้องเริ่มทำงานอย่างไร?",
+  "งานไหนกำลังติดปัญหา (Blocked) และใครรับผิดชอบ?",
+  "สรุปบันทึกการตัดสินใจล่าสุดของทีม",
+  "สรุปงานที่ต้องส่งต่อ (Employee Handover)",
+  "มีวิธีแก้ปัญหาหรือคู่มือ SOP ที่บันทึกไว้ไหม?",
   "วันนี้ฉันมีงานอะไรที่ต้องทำบ้าง?",
-  "สรุปภาพรวมและความคืบหน้าของทุกกลุ่มงาน",
-  "มีงานไหนรอตรวจหรือใกล้ถึงกำหนดส่งบ้าง?",
-  "ช่วยร่างงานและแตก Checklist สำหรับโปรเจกต์ใหม่",
-  "ช่วยค้นหาและสรุปไฟล์กับข้อความล่าสุดในระบบ",
 ];
 
 const MODEL_OPTIONS = [
@@ -60,6 +61,10 @@ export default function AIAssistantPage() {
     messages,
     channels,
     announcements,
+    knowledgeDocs,
+    projectArchives,
+    decisionLogs,
+    handovers,
     createTask,
   } = useWorkspace();
 
@@ -231,6 +236,9 @@ export default function AIAssistantPage() {
       code: t.code,
       title: t.title,
       description: t.description,
+      objective: t.objective,
+      blockedReason: t.blockedReason,
+      reviewerName: members.find((m) => m.id === t.reviewerId)?.name,
       departmentId: t.departmentId,
       departmentName:
         departments.find((d) => d.id === t.departmentId)?.name ?? "งานส่วนตัว",
@@ -243,6 +251,16 @@ export default function AIAssistantPage() {
         .filter(Boolean),
       subtasks: t.subtasks.map((s) => ({ title: s.title, done: s.done })),
     })),
+    blockedTasks: tasks
+      .filter((t) => t.status === "Blocked")
+      .map((t) => ({
+        code: t.code,
+        title: t.title,
+        reason: t.blockedReason || "ยังไม่ระบุสาเหตุ",
+        assignees: t.assigneeIds
+          .map((id) => members.find((m) => m.id === id)?.name)
+          .filter(Boolean),
+      })),
     files: files.slice(0, 25).map((f) => ({
       id: f.id,
       name: f.name,
@@ -263,6 +281,38 @@ export default function AIAssistantPage() {
       content: m.content,
       attachment: m.attachment?.name,
       timestamp: m.timestamp,
+    })),
+    knowledgeDocs: knowledgeDocs.slice(0, 25).map((k) => ({
+      title: k.title,
+      category: k.category,
+      summary: k.summary,
+      owner: members.find((m) => m.id === (k.ownerId || k.authorId))?.name,
+      approver: members.find((m) => m.id === k.approverId)?.name,
+      reviewDate: k.reviewDate,
+      content: k.sections.map((s) => s.body).join("\n"),
+    })),
+    decisionLogs: decisionLogs.slice(0, 20).map((d) => ({
+      date: d.date,
+      topic: d.topic,
+      decision: d.decision,
+      reason: d.reason,
+      approver: members.find((m) => m.id === d.approverId)?.name,
+      team: departments.find((dep) => dep.id === d.departmentId)?.name,
+    })),
+    handovers: handovers.slice(0, 10).map((h) => ({
+      departing: members.find((m) => m.id === h.departingMemberId)?.name,
+      successor: members.find((m) => m.id === h.successorMemberId)?.name,
+      status: h.status,
+      taskCount: h.taskIds.length,
+      fileCount: h.fileIds.length,
+      notes: h.notes,
+      commonIssues: h.commonIssues,
+    })),
+    projectArchives: projectArchives.slice(0, 10).map((p) => ({
+      projectName: p.projectName,
+      summary: p.summary,
+      keyDecisions: p.keyDecisions,
+      completedDate: p.completedDate,
     })),
   });
 

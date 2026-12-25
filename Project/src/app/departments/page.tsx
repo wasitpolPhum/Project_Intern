@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   ArrowRight,
   Check,
@@ -15,6 +16,7 @@ import {
   FolderOpen,
   History,
   KeyRound,
+  ListTodo,
   LogIn,
   MessageSquare,
   MoreHorizontal,
@@ -37,10 +39,15 @@ import {
   downloadFromStorage,
   uploadBinaryToStorage,
 } from "@/lib/supabaseService";
-import { calcTaskProgress, formatThaiShortDate, getStatusStyle } from "@/lib/utils";
+import {
+  calcTaskProgress,
+  formatThaiShortDate,
+  getStatusStyle,
+  parseThaiRelativeDate,
+} from "@/lib/utils";
 import { TaskModal } from "@/components/TaskModal";
 import { CreateTaskModal } from "@/components/CreateTaskModal";
-import { ChatAttachment, TaskStatus, WorkspaceFile } from "@/types/workspace";
+import { ChatAttachment, ChatMessage, TaskStatus, WorkspaceFile } from "@/types/workspace";
 
 const CATEGORY_PRESETS = [
   "กลุ่มงานวิชา",
@@ -68,6 +75,7 @@ const NEXT_STATUS_ACTION: Record<
   "To Do": { label: "เริ่มทำงาน", next: "In Progress" },
   "In Progress": { label: "ส่งตรวจงาน", next: "Pending Review" },
   "Revision Required": { label: "ส่งแก้แล้ว", next: "Pending Review" },
+  Blocked: { label: "แก้ไขแล้ว", next: "In Progress" },
   "Pending Review": { label: "ปิดงานเสร็จ", next: "Completed" },
   "On Hold": { label: "กลับมาทำต่อ", next: "In Progress" },
   Completed: null,
@@ -191,7 +199,8 @@ function EmptyFolderIllustration() {
   );
 }
 
-export default function WorkGroupsPage() {
+function WorkGroupsPageInner() {
+  const searchParams = useSearchParams();
   const {
     departments,
     members,
@@ -230,6 +239,7 @@ export default function WorkGroupsPage() {
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [createTaskOpen, setCreateTaskOpen] = useState(false);
+  const [taskFromMsg, setTaskFromMsg] = useState<ChatMessage | null>(null);
   const [delegateAssigneeIds, setDelegateAssigneeIds] = useState<string[] | undefined>(
     undefined
   );
@@ -283,6 +293,21 @@ export default function WorkGroupsPage() {
       // ignore storage errors
     }
   }, []);
+
+  useEffect(() => {
+    const groupParam = searchParams.get("group");
+    if (groupParam && departments.some((d) => d.id === groupParam)) {
+      setActiveDeptId(groupParam);
+      setViewMode("hub");
+    }
+    if (searchParams.get("create") === "1") {
+      setEditingId(null);
+      setFormName("");
+      setFormShort("");
+      setFormDesc("");
+      setShowAdd(true);
+    }
+  }, [searchParams, departments]);
 
   useEffect(() => {
     if ((!activeDeptId || !departments.some((d) => d.id === activeDeptId)) && departments[0]) {
@@ -1910,6 +1935,17 @@ export default function WorkGroupsPage() {
                         >
                           <Pin className="h-3 w-3" />
                         </button>
+                        {!msg.linkedTaskId && msg.content && (
+                          <button
+                            type="button"
+                            onClick={() => setTaskFromMsg(msg)}
+                            title="สร้างงานจากข้อความนี้"
+                            className="inline-flex items-center gap-0.5 rounded px-1 py-0.5 text-[10px] font-semibold text-[#109B68] hover:bg-emerald-50"
+                          >
+                            <ListTodo className="h-3 w-3" />
+                            สร้างงาน
+                          </button>
+                        )}
                       </div>
 
                       <div
@@ -2140,6 +2176,32 @@ export default function WorkGroupsPage() {
         initialAssigneeIds={delegateAssigneeIds}
         onCreated={(id) => setSelectedTaskId(id)}
       />
+      <CreateTaskModal
+        open={Boolean(taskFromMsg)}
+        onClose={() => setTaskFromMsg(null)}
+        initialTitle={taskFromMsg ? taskFromMsg.content.slice(0, 60) : ""}
+        initialDescription={
+          taskFromMsg
+            ? `สร้างจากข้อความในทีม ${activeDept.name}: "${taskFromMsg.content}"`
+            : ""
+        }
+        initialDepartmentId={activeDept.id}
+        initialDueDate={
+          (taskFromMsg && parseThaiRelativeDate(taskFromMsg.content)) ||
+          "2026-12-25"
+        }
+        sourceMessageId={taskFromMsg?.id}
+        sourceChannelName={`#${activeDept.name}`}
+        onCreated={(id) => setSelectedTaskId(id)}
+      />
     </div>
+  );
+}
+
+export default function WorkGroupsPage() {
+  return (
+    <Suspense fallback={<div className="p-6 text-sm text-slate-500">กำลังโหลดข้อมูลทีม...</div>}>
+      <WorkGroupsPageInner />
+    </Suspense>
   );
 }

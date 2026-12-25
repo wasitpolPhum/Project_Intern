@@ -36,6 +36,7 @@ const STATUS_LABEL_TH: Record<TaskStatus, string> = {
   "In Progress": "กำลังทำ",
   "Pending Review": "รอตรวจสอบ",
   "Revision Required": "ต้องแก้ไข",
+  Blocked: "ติดปัญหา",
   Completed: "เสร็จแล้ว",
   "On Hold": "พักไว้ก่อน",
 };
@@ -44,6 +45,7 @@ const NEXT_STATUS_ACTION: Record<TaskStatus, { label: string; next: TaskStatus }
   "To Do": { label: "เริ่มทำ", next: "In Progress" },
   "In Progress": { label: "ส่งตรวจ", next: "Pending Review" },
   "Revision Required": { label: "ส่งแก้แล้ว", next: "Pending Review" },
+  Blocked: { label: "แก้ไขแล้ว", next: "In Progress" },
   "Pending Review": { label: "ปิดงานเสร็จ", next: "Completed" },
   "On Hold": { label: "ทำต่อ", next: "In Progress" },
   Completed: null,
@@ -459,7 +461,7 @@ function TaskBoardInner() {
                         }
                         className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-semibold"
                       >
-                        {[...BOARD_COLUMNS, "On Hold"].map((s) => (
+                        {[...BOARD_COLUMNS, "Blocked", "On Hold"].map((s) => (
                           <option key={s} value={s}>
                             {STATUS_LABEL_TH[s as TaskStatus]} ({s})
                           </option>

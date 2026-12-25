@@ -28,6 +28,7 @@ import {
 } from "@/lib/supabaseService";
 import { CreateTaskModal } from "@/components/CreateTaskModal";
 import { TaskModal } from "@/components/TaskModal";
+import { parseThaiRelativeDate } from "@/lib/utils";
 import { ChatMessage } from "@/types/workspace";
 
 function ChatPageInner() {
@@ -862,6 +863,10 @@ function ChatPageInner() {
           taskFromMsg
             ? channels.find((c) => c.id === taskFromMsg.channelId)?.departmentId
             : activeChannel?.departmentId
+        }
+        initialDueDate={
+          (taskFromMsg && parseThaiRelativeDate(taskFromMsg.content)) ||
+          "2026-12-25"
         }
         sourceMessageId={taskFromMsg?.id}
         sourceChannelName={`#${

@@ -3,15 +3,19 @@
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import {
+  AlertOctagon,
   ArrowRight,
+  BookOpen,
   Check,
   CheckCircle2,
   Clock,
-  Layers,
+  FileText,
+  FolderOpen,
   Megaphone,
   MessageSquare,
   Plus,
   Sparkles,
+  Users,
 } from "lucide-react";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import {
@@ -22,21 +26,49 @@ import {
 } from "@/lib/utils";
 import { TaskModal } from "@/components/TaskModal";
 import { CreateTaskModal } from "@/components/CreateTaskModal";
-import { TaskStatus } from "@/types/workspace";
+import { Task } from "@/types/workspace";
 
-type DashboardTab = "all" | "my" | "review" | "members";
+type FocusTab = "today" | "waiting" | "blocked" | "continue";
 
-const NEXT_STATUS_ACTION: Record<
-  TaskStatus,
-  { label: string; next: TaskStatus } | null
-> = {
-  "To Do": { label: "เริ่มทำงาน", next: "In Progress" },
-  "In Progress": { label: "ส่งตรวจงาน", next: "Pending Review" },
-  "Revision Required": { label: "ส่งแก้แล้ว", next: "Pending Review" },
-  "Pending Review": { label: "ปิดงานเสร็จ", next: "Completed" },
-  "On Hold": { label: "กลับมาทำต่อ", next: "In Progress" },
-  Completed: null,
-};
+const THAI_MONTHS = [
+  "ม.ค.",
+  "ก.พ.",
+  "มี.ค.",
+  "เม.ย.",
+  "พ.ค.",
+  "มิ.ย.",
+  "ก.ค.",
+  "ส.ค.",
+  "ก.ย.",
+  "ต.ค.",
+  "พ.ย.",
+  "ธ.ค.",
+];
+
+function parseDateBox(isoDate: string): { month: string; day: string } {
+  if (!isoDate) return { month: "—", day: "—" };
+  const parts = isoDate.split("-");
+  if (parts.length !== 3) return { month: "กำหนด", day: isoDate.slice(0, 2) };
+  const m = parseInt(parts[1], 10) - 1;
+  return { month: THAI_MONTHS[m] ?? parts[1], day: String(parseInt(parts[2], 10)) };
+}
+
+function getFileBadge(fileType: string): { bg: string; label: string } {
+  switch (fileType) {
+    case "pdf":
+      return { bg: "bg-rose-500", label: "PDF" };
+    case "xlsx":
+      return { bg: "bg-emerald-600", label: "XLS" };
+    case "docx":
+      return { bg: "bg-blue-600", label: "DOC" };
+    case "pptx":
+      return { bg: "bg-amber-500", label: "PPT" };
+    case "fig":
+      return { bg: "bg-violet-600", label: "FIG" };
+    default:
+      return { bg: "bg-slate-600", label: "FILE" };
+  }
+}
 
 export default function DashboardPage() {
   const {
@@ -44,16 +76,20 @@ export default function DashboardPage() {
     tasks,
     departments,
     members,
+    files,
+    knowledgeDocs,
     announcements,
+    calendarEvents,
     activityLogs,
     toggleAcknowledgeAnnouncement,
-    updateTaskStatus,
   } = useWorkspace();
 
-  const [tab, setTab] = useState<DashboardTab>("all");
+  const [focusTab, setFocusTab] = useState<FocusTab>("today");
   const [groupFilter, setGroupFilter] = useState<string>("all");
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
+
+  const todayStr = useMemo(() => new Date().toISOString().slice(0, 10), []);
 
   const scopedTasks = useMemo(
     () =>
@@ -63,840 +99,618 @@ export default function DashboardPage() {
     [tasks, groupFilter]
   );
 
-  const onlineMembers = useMemo(
-    () => members.filter((m) => m.isOnline),
-    [members]
-  );
-
-  const inProgressCount = useMemo(
-    () => scopedTasks.filter((t) => t.status === "In Progress").length,
-    [scopedTasks]
-  );
-
-  const reviewCount = useMemo(
+  const todayTasks = useMemo(
     () =>
       scopedTasks.filter(
         (t) =>
-          t.status === "Pending Review" || t.status === "Revision Required"
-      ).length,
-    [scopedTasks]
-  );
-
-  const completedCount = useMemo(
-    () => scopedTasks.filter((t) => t.status === "Completed").length,
-    [scopedTasks]
-  );
-
-  const myTasks = useMemo(
-    () =>
-      scopedTasks.filter(
-        (t) =>
-          (t.assigneeIds.includes(currentUser.id) ||
-            t.createdById === currentUser.id) &&
-          t.status !== "Completed"
+          t.status !== "Completed" &&
+          (t.dueDate === todayStr ||
+            t.isMyDay ||
+            t.assigneeIds.includes(currentUser.id))
       ),
-    [scopedTasks, currentUser.id]
+    [scopedTasks, todayStr, currentUser.id]
   );
 
-  const needsAttention = useMemo(
+  const waitingForMe = useMemo(
     () =>
       scopedTasks.filter(
         (t) =>
-          t.status === "Pending Review" || t.status === "Revision Required"
+          (t.status === "Pending Review" || t.status === "Revision Required") &&
+          (t.reviewerId === currentUser.id ||
+            t.createdById === currentUser.id ||
+            currentUser.role === "Admin" ||
+            currentUser.role === "Manager" ||
+            currentUser.role === "Department Head")
+      ),
+    [scopedTasks, currentUser]
+  );
+
+  const blockedTasks = useMemo(
+    () => scopedTasks.filter((t) => t.status === "Blocked"),
+    [scopedTasks]
+  );
+
+  const continueWorking = useMemo(
+    () =>
+      scopedTasks.filter(
+        (t) => t.status === "In Progress" || t.status === "To Do"
       ),
     [scopedTasks]
   );
 
-  const barBreakdown = useMemo(() => {
-    const rows = departments.map((d) => ({
-      id: d.id,
-      label: d.name,
-      count: tasks.filter((t) => t.departmentId === d.id).length,
-      href: `/tasks?dept=${d.id}`,
-    }));
-    const personalCount = tasks.filter((t) => !t.departmentId).length;
-    if (personalCount > 0 || rows.length === 0) {
-      rows.push({
-        id: "personal",
-        label: "งานส่วนตัว",
-        count: personalCount,
-        href: "/tasks",
-      });
+  const completedCount = scopedTasks.filter((t) => t.status === "Completed").length;
+
+  const upcomingDeadlines = useMemo(() => {
+    const taskItems = scopedTasks
+      .filter((t) => t.status !== "Completed" && t.dueDate)
+      .map((t) => ({
+        id: `d-${t.id}`,
+        title: t.title,
+        date: t.dueDate,
+        meta: `${t.code} · ${
+          departments.find((d) => d.id === t.departmentId)?.shortName || "ทั่วไป"
+        }`,
+        taskId: t.id,
+        kind: t.status === "Blocked" ? ("blocked" as const) : ("deadline" as const),
+      }));
+    const eventItems = calendarEvents
+      .filter((e) => !e.taskId)
+      .map((e) => ({
+        id: e.id,
+        title: e.title,
+        date: e.date,
+        meta: `${e.time} · ${
+          departments.find((d) => d.id === e.departmentId)?.shortName || "องค์กร"
+        }`,
+        taskId: undefined as string | undefined,
+        kind: "event" as const,
+      }));
+    return [...taskItems, ...eventItems]
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .slice(0, 4);
+  }, [scopedTasks, calendarEvents, departments]);
+
+  const displayedTasks: Task[] = useMemo(() => {
+    switch (focusTab) {
+      case "today":
+        return todayTasks.length > 0 ? todayTasks : continueWorking;
+      case "waiting":
+        return waitingForMe;
+      case "blocked":
+        return blockedTasks;
+      case "continue":
+        return continueWorking;
     }
-    return rows.sort((a, b) => b.count - a.count);
-  }, [departments, tasks]);
+  }, [focusTab, todayTasks, waitingForMe, blockedTasks, continueWorking]);
 
-  const maxBarCount = Math.max(1, ...barBreakdown.map((r) => r.count));
-  const deptQuery = groupFilter !== "all" ? `dept=${groupFilter}` : "";
+  const pinnedAnnouncements = useMemo(
+    () =>
+      [...announcements]
+        .sort((a, b) => Number(b.isPinned) - Number(a.isPinned))
+        .slice(0, 2),
+    [announcements]
+  );
+
+  const pinnedResources = useMemo(() => {
+    const fileCards = files.slice(0, 3).map((f) => ({
+      id: f.id,
+      title: f.name,
+      sub: `${f.fileType.toUpperCase()} · ${f.uploadedAt}`,
+      href: "/files",
+      badge: getFileBadge(f.fileType),
+    }));
+    const kbCards = knowledgeDocs.slice(0, Math.max(1, 4 - fileCards.length)).map((k) => ({
+      id: k.id,
+      title: k.title,
+      sub: `${k.category} · ${k.updatedAt}`,
+      href: "/knowledge",
+      badge: { bg: "bg-[#109B68]", label: "SOP" },
+    }));
+    return [...fileCards, ...kbCards].slice(0, 4);
+  }, [files, knowledgeDocs]);
+
+  const statTiles = [
+    {
+      label: "งานที่ต้องทำวันนี้",
+      value: todayTasks.length,
+      icon: Clock,
+      circleBg: "bg-emerald-100",
+      iconColor: "text-[#109B68]",
+      onClick: () => setFocusTab("today"),
+    },
+    {
+      label: "รอฉันตรวจสอบ",
+      value: waitingForMe.length,
+      icon: Users,
+      circleBg: "bg-blue-100",
+      iconColor: "text-blue-600",
+      onClick: () => setFocusTab("waiting"),
+    },
+    {
+      label: "ติดปัญหา (Blocked)",
+      value: blockedTasks.length,
+      icon: AlertOctagon,
+      circleBg: blockedTasks.length > 0 ? "bg-rose-100" : "bg-purple-100",
+      iconColor: blockedTasks.length > 0 ? "text-rose-600" : "text-purple-600",
+      onClick: () => setFocusTab("blocked"),
+    },
+    {
+      label: "งานเสร็จแล้ว",
+      value: completedCount,
+      icon: CheckCircle2,
+      circleBg: "bg-teal-100",
+      iconColor: "text-teal-600",
+      onClick: () => setFocusTab("continue"),
+    },
+  ];
+
+  const getTaskIconBg = (status: Task["status"]) => {
+    switch (status) {
+      case "Completed":
+        return "bg-[#109B68]";
+      case "Blocked":
+      case "Revision Required":
+        return "bg-rose-500";
+      case "Pending Review":
+        return "bg-amber-500";
+      case "On Hold":
+        return "bg-purple-600";
+      default:
+        return "bg-blue-600";
+    }
+  };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
-      {/* Compact Header + Pill Navigation + Primary Actions */}
-      <div className="flex flex-col justify-between gap-4 rounded-3xl border border-slate-200/80 bg-white p-5 shadow-card sm:flex-row sm:items-center sm:px-6">
+    <div className="mx-auto max-w-[1380px] space-y-5">
+      {/* Header Row */}
+      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
         <div>
-          <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
+          <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
             สวัสดีคุณ {currentUser.name}
           </h1>
-          <p className="mt-0.5 text-xs text-slate-500 sm:text-sm">
-            ภาพรวมงาน แชททีม เอกสาร และความคืบหน้าของทุกกลุ่มงาน
+          <p className="mt-0.5 text-sm text-slate-500">
+            โฟกัสเฉพาะงานที่เกี่ยวข้องกับคุณ กำหนดการใกล้ถึง และอัปเดตล่าสุดจากทีม
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => setCreateOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#1E3A8A] px-5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-800 sm:text-sm"
-          >
-            <Plus className="h-4 w-4" />
-            <span>สร้างงานใหม่</span>
-          </button>
-          <Link
-            href="/tasks"
-            className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 sm:text-sm"
-          >
-            <span>เปิดบอร์ดงาน</span>
-            <ArrowRight className="h-4 w-4" />
-          </Link>
-        </div>
-      </div>
-
-      {/* Top View Pill Tabs + Group Filter Pills */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-2 overflow-x-auto pb-1">
-          {[
-            { id: "all" as DashboardTab, label: "ภาพรวมทั้งหมด" },
-            {
-              id: "my" as DashboardTab,
-              label: `งานของฉัน (${myTasks.length})`,
-            },
-            {
-              id: "review" as DashboardTab,
-              label: `รอตรวจ / แก้ไข (${needsAttention.length})`,
-            },
-            {
-              id: "members" as DashboardTab,
-              label: `สมาชิก & ออนไลน์ (${onlineMembers.length})`,
-            },
-          ].map((item) => {
-            const active = tab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setTab(item.id)}
-                className={`shrink-0 rounded-full px-4 py-2 text-xs font-semibold transition sm:text-sm ${
-                  active
-                    ? "bg-[#1E3A8A] text-white shadow-sm"
-                    : "bg-slate-200/70 text-slate-700 hover:bg-slate-200"
-                }`}
-              >
-                {item.label}
-              </button>
-            );
-          })}
-        </div>
-
         {departments.length > 0 && (
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
-              type="button"
               onClick={() => setGroupFilter("all")}
-              className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+              className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
                 groupFilter === "all"
-                  ? "bg-slate-900 text-white"
+                  ? "bg-[#0B1C36] text-white"
                   : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
               }`}
             >
-              ทุกกลุ่ม ({tasks.length})
+              ทุกทีม ({tasks.length})
             </button>
-            {departments.map((d) => {
-              const count = tasks.filter((t) => t.departmentId === d.id).length;
-              const active = groupFilter === d.id;
-              return (
-                <button
-                  key={d.id}
-                  type="button"
-                  onClick={() => setGroupFilter(d.id)}
-                  className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
-                    active
-                      ? "bg-slate-900 text-white"
-                      : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                  }`}
-                >
-                  {d.name} ({count})
-                </button>
-              );
-            })}
+            {departments.slice(0, 4).map((d) => (
+              <button
+                key={d.id}
+                onClick={() => setGroupFilter(d.id)}
+                className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                  groupFilter === d.id
+                    ? "bg-[#109B68] text-white"
+                    : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                }`}
+              >
+                {d.shortName || d.name}
+              </button>
+            ))}
           </div>
         )}
       </div>
 
-      {/* Quick Start Actions when no tasks yet */}
-      {tasks.length === 0 && (
-        <div className="rounded-3xl border border-blue-200/80 bg-blue-50/50 p-5 sm:p-6">
-          <h2 className="text-base font-bold text-slate-900">
-            เริ่มต้นใช้งาน WORKSPACE ได้เลย
-          </h2>
-          <p className="mt-1 text-sm text-slate-600">
-            สร้างงานส่วนตัวได้ทันที หรือสร้าง/เข้าร่วมกลุ่มงานเพื่อทำงานร่วมกับทีม
-          </p>
-          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <button
-              type="button"
-              onClick={() => setCreateOpen(true)}
-              className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 text-left transition hover:border-blue-400 hover:shadow-sm"
-            >
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
-                <Plus className="h-5 w-5" />
-              </span>
-              <div>
-                <p className="text-sm font-bold text-slate-900">สร้างงานใหม่ทันที</p>
-                <p className="text-xs text-slate-500">งานส่วนตัวหรือในกลุ่ม</p>
-              </div>
-            </button>
-
+      {/* Top Row: Team Overview (4 Icon-Circle Tiles) + Recent Activity */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] lg:col-span-7">
+          <div className="mb-4 flex items-center justify-between">
+            <h2 className="text-base font-bold text-slate-900">ภาพรวมทีม</h2>
             <Link
-              href="/departments"
-              className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 transition hover:border-blue-400 hover:shadow-sm"
+              href="/reports"
+              className="text-xs font-semibold text-[#109B68] hover:underline"
             >
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
-                <Layers className="h-5 w-5" />
-              </span>
-              <div>
-                <p className="text-sm font-bold text-slate-900">สร้าง / เข้ากลุ่มงาน</p>
-                <p className="text-xs text-slate-500">ใส่รหัสเชิญหรือตั้งทีมเอง</p>
-              </div>
+              ดูรายงาน
             </Link>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {statTiles.map((s) => {
+              const Icon = s.icon;
+              return (
+                <button
+                  key={s.label}
+                  type="button"
+                  onClick={s.onClick}
+                  className="flex flex-col items-center rounded-2xl border border-slate-100 bg-[#FAFBFD] px-3 py-5 text-center transition hover:border-emerald-200 hover:bg-emerald-50/30"
+                >
+                  <span
+                    className={`flex h-12 w-12 items-center justify-center rounded-full ${s.circleBg}`}
+                  >
+                    <Icon className={`h-6 w-6 ${s.iconColor}`} />
+                  </span>
+                  <span className="mt-3 text-3xl font-extrabold leading-none text-slate-900">
+                    {s.value}
+                  </span>
+                  <span className="mt-2 text-xs font-medium text-slate-500">
+                    {s.label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] lg:col-span-5">
+          <div className="mb-4 flex items-center justify-between">
+            <h2 className="text-base font-bold text-slate-900">อัปเดตล่าสุดจากทีม</h2>
+            <Link
+              href="/ai"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[#109B68] hover:underline"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              ให้ AI สรุป
+            </Link>
+          </div>
+
+          {activityLogs.length === 0 ? (
+            <div className="flex h-36 flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 text-center">
+              <MessageSquare className="h-6 w-6 text-slate-300" />
+              <p className="mt-2 text-xs text-slate-400">
+                ยังไม่มีความเคลื่อนไหวล่าสุด
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {activityLogs.slice(0, 4).map((log) => {
+                const actor = members.find((m) => m.id === log.actorId);
+                return (
+                  <div
+                    key={log.id}
+                    className="flex items-center justify-between gap-3 rounded-xl px-1 py-1 transition hover:bg-slate-50"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
+                        style={{ backgroundColor: actor?.avatarColor || "#0B1C36" }}
+                      >
+                        {actor?.initials || "WS"}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="truncate text-sm text-slate-800">
+                          <span className="font-bold text-slate-900">
+                            {actor?.name || "สมาชิก"}
+                          </span>{" "}
+                          {log.action}
+                        </p>
+                        <p className="truncate text-xs text-slate-400">
+                          {log.timestamp}
+                          {log.detail ? ` · ${log.detail}` : ""}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500">
+                      <FileText className="h-3.5 w-3.5" />
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      </div>
+
+      {/* Middle Row: Focus Tasks + Upcoming Deadlines & Announcements */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] lg:col-span-7">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-bold text-slate-900">
+                งานที่ต้องทำ & ทำต่อ
+              </h2>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {[
+                  { id: "today" as FocusTab, label: `วันนี้ (${todayTasks.length})` },
+                  { id: "waiting" as FocusTab, label: `รอฉันตรวจ (${waitingForMe.length})` },
+                  { id: "blocked" as FocusTab, label: `ติดปัญหา (${blockedTasks.length})` },
+                  { id: "continue" as FocusTab, label: `ทำค้างอยู่ (${continueWorking.length})` },
+                ].map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setFocusTab(t.id)}
+                    className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                      focusTab === t.id
+                        ? "bg-[#109B68] text-white"
+                        : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+            </div>
 
             <Link
               href="/tasks"
-              className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 transition hover:border-blue-400 hover:shadow-sm"
+              className="text-xs font-semibold text-[#109B68] hover:underline"
             >
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-700">
-                <CheckCircle2 className="h-5 w-5" />
-              </span>
-              <div>
-                <p className="text-sm font-bold text-slate-900">บอร์ดติดตามงาน</p>
-                <p className="text-xs text-slate-500">ปรับสถานะใน 1 คลิก</p>
-              </div>
-            </Link>
-
-            <Link
-              href="/chat"
-              className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 transition hover:border-blue-400 hover:shadow-sm"
-            >
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-violet-50 text-violet-700">
-                <MessageSquare className="h-5 w-5" />
-              </span>
-              <div>
-                <p className="text-sm font-bold text-slate-900">ห้องแชททีม &amp; งาน</p>
-                <p className="text-xs text-slate-500">คุยแยกตามงานและกลุ่ม</p>
-              </div>
+              ดูทั้งหมด
             </Link>
           </div>
-        </div>
-      )}
 
-      {/* 5 Centered Clean Pastel KPI Stat Cards */}
-      <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-5 lg:gap-4">
-        <button
-          type="button"
-          onClick={() => setTab("members")}
-          className="flex flex-col items-center justify-center rounded-3xl border border-emerald-100 bg-[#E6F7F0] px-4 py-5 text-center shadow-card transition hover:shadow-md"
-        >
-          <div className="flex items-center gap-2">
-            <span className="h-2.5 w-2.5 rounded-full bg-emerald-600 ring-4 ring-emerald-200/80" />
-            <span className="text-3xl font-bold text-slate-900">
-              {onlineMembers.length}
-            </span>
-          </div>
-          <span className="mt-1.5 text-xs font-medium text-slate-600 sm:text-sm">
-            ออนไลน์ตอนนี้
-          </span>
-        </button>
-
-        <Link
-          href={deptQuery ? `/tasks?${deptQuery}` : "/tasks"}
-          className="flex flex-col items-center justify-center rounded-3xl border border-slate-200/80 bg-white px-4 py-5 text-center shadow-card transition hover:shadow-md"
-        >
-          <span className="text-3xl font-bold text-slate-900">
-            {scopedTasks.length}
-          </span>
-          <span className="mt-1.5 text-xs font-medium text-slate-500 sm:text-sm">
-            งานทั้งหมด
-          </span>
-        </Link>
-
-        <Link
-          href={`/tasks?status=review${deptQuery ? `&${deptQuery}` : ""}`}
-          className="flex flex-col items-center justify-center rounded-3xl border border-amber-100 bg-[#FEF6DF] px-4 py-5 text-center shadow-card transition hover:shadow-md"
-        >
-          <span className="text-3xl font-bold text-slate-900">
-            {reviewCount}
-          </span>
-          <span className="mt-1.5 text-xs font-medium text-slate-600 sm:text-sm">
-            รอตรวจ / แก้ไข
-          </span>
-        </Link>
-
-        <Link
-          href={`/tasks?status=In%20Progress${deptQuery ? `&${deptQuery}` : ""}`}
-          className="flex flex-col items-center justify-center rounded-3xl border border-blue-100 bg-[#EBF3FE] px-4 py-5 text-center shadow-card transition hover:shadow-md"
-        >
-          <span className="text-3xl font-bold text-slate-900">
-            {inProgressCount}
-          </span>
-          <span className="mt-1.5 text-xs font-medium text-slate-600 sm:text-sm">
-            กำลังดำเนินการ
-          </span>
-        </Link>
-
-        <Link
-          href={`/tasks?status=Completed${deptQuery ? `&${deptQuery}` : ""}`}
-          className="col-span-2 flex flex-col items-center justify-center rounded-3xl border border-slate-200/80 bg-white px-4 py-5 text-center shadow-card transition hover:shadow-md sm:col-span-1"
-        >
-          <span className="text-2xl font-bold text-slate-900 sm:text-3xl">
-            {completedCount} งาน
-          </span>
-          <span className="mt-1.5 text-xs font-medium text-slate-500 sm:text-sm">
-            เสร็จสมบูรณ์
-          </span>
-        </Link>
-      </div>
-
-      {/* TAB: OVERVIEW (Clean 2-Column Side-by-Side Structure + All Original Widgets) */}
-      {tab === "all" && (
-        <div className="space-y-6">
-          {/* Row 1: Group Distribution Bars (Left) + Review/Urgent Queue (Right) */}
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-            {/* Horizontal Bar Chart Card */}
-            <div className="rounded-3xl border border-slate-200/80 bg-white p-6 shadow-card">
-              <div className="mb-5 flex items-center justify-between">
-                <h2 className="text-base font-bold text-slate-900 sm:text-lg">
-                  ความคืบหน้าและปริมาณงานแยกตามกลุ่ม
-                </h2>
-                <Link
-                  href="/departments"
-                  className="text-xs font-semibold text-[#1E3A8A] hover:underline"
-                >
-                  จัดการกลุ่ม →
-                </Link>
-              </div>
-
-              {barBreakdown.length === 0 || tasks.length === 0 ? (
-                <p className="text-sm text-slate-400">
-                  ยังไม่มีข้อมูลงานในกลุ่ม
-                </p>
-              ) : (
-                <div className="space-y-4">
-                  {barBreakdown.map((row) => {
-                    const widthPct =
-                      row.count === 0
-                        ? 0
-                        : Math.max(12, Math.round((row.count / maxBarCount) * 100));
-                    return (
-                      <Link
-                        key={row.id}
-                        href={row.href}
-                        className="group flex items-center gap-4"
-                      >
-                        <span className="w-32 shrink-0 truncate text-sm font-medium text-slate-700 group-hover:text-[#1E3A8A] sm:w-40">
-                          {row.label}
-                        </span>
-                        <div className="h-3.5 flex-1 overflow-hidden rounded-full bg-slate-100">
-                          <div
-                            className="h-full rounded-full bg-gradient-to-r from-[#1E3A8A] to-[#3B82F6] transition-all duration-300"
-                            style={{ width: `${widthPct}%` }}
-                          />
-                        </div>
-                        <span className="w-7 text-right text-sm font-bold text-slate-900">
-                          {row.count}
-                        </span>
-                      </Link>
-                    );
-                  })}
-                </div>
-              )}
+          {displayedTasks.length === 0 ? (
+            <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-slate-50/60 px-4 py-10 text-center">
+              <p className="text-sm font-semibold text-slate-600">
+                {focusTab === "blocked"
+                  ? "เยี่ยมมาก! ไม่มีงานที่ติดปัญหาในตอนนี้"
+                  : focusTab === "waiting"
+                  ? "ไม่มีงานรอตรวจสอบในตอนนี้"
+                  : "ยังไม่มีงานค้างในหมวดนี้"}
+              </p>
+              <button
+                onClick={() => setCreateOpen(true)}
+                className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-[#109B68] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#0D875A]"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                สร้างงานใหม่
+              </button>
             </div>
-
-            {/* Review & Revision Queue Card */}
-            <div className="rounded-3xl border border-slate-200/80 bg-white p-6 shadow-card">
-              <div className="mb-5 flex items-center justify-between">
-                <h2 className="text-base font-bold text-slate-900 sm:text-lg">
-                  งานที่รอตรวจสอบ &amp; กำลังแก้ไข ({needsAttention.length})
-                </h2>
-                <Link
-                  href="/tasks?status=review"
-                  className="text-xs font-semibold text-[#1E3A8A] hover:underline"
-                >
-                  จัดการบนบอร์ด →
-                </Link>
-              </div>
-
-              {needsAttention.length === 0 ? (
-                <p className="text-sm text-slate-400">
-                  งานทั้งหมดเป็นปกติ ยังไม่มีงานรอตรวจสอบหรือส่งกลับแก้ไข
-                </p>
-              ) : (
-                <div className="space-y-3">
-                  {needsAttention.slice(0, 4).map((t) => {
-                    const st = getStatusStyle(t.status);
-                    const latestSub = t.submissions[0];
-                    return (
-                      <button
-                        key={t.id}
-                        type="button"
-                        onClick={() => setSelectedTaskId(t.id)}
-                        className="flex w-full items-center justify-between gap-3 rounded-2xl border border-slate-100 bg-slate-50/70 px-4 py-3 text-left transition hover:border-blue-200 hover:bg-white"
-                      >
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <span className="font-mono text-xs font-bold text-slate-400">
-                              {t.code}
-                            </span>
-                            <p className="truncate text-sm font-bold text-slate-900">
-                              {t.title}
-                            </p>
-                          </div>
-                          {latestSub && (
-                            <p className="mt-0.5 text-xs text-slate-500">
-                              ไฟล์ล่าสุด: V{latestSub.version} · {latestSub.fileName}
-                              {latestSub.revisionItems.length > 0 &&
-                                ` · แก้ไข ${
-                                  latestSub.revisionItems.filter((r) => r.resolved)
-                                    .length
-                                }/${latestSub.revisionItems.length}`}
-                            </p>
-                          )}
-                        </div>
-                        <span
-                          className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold ${st.bg} ${st.text}`}
-                        >
-                          {t.status}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Row 2: My Active Tasks (Left) + Announcements & Recent Activity (Right) */}
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-            {/* My Tasks with Inline Checklist % & 1-Click Progression */}
-            <div className="rounded-3xl border border-slate-200/80 bg-white p-6 shadow-card lg:col-span-2">
-              <div className="mb-4 flex items-center justify-between">
-                <div>
-                  <h2 className="text-base font-bold text-slate-900 sm:text-lg">
-                    งานที่เกี่ยวข้องกับฉัน ({myTasks.length})
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    คลิกที่งานเพื่อติ๊ก Checklist ส่งงาน หรือเปลี่ยนสถานะได้ใน 1 คลิก
-                  </p>
-                </div>
-                <Link
-                  href="/my-tasks"
-                  className="text-xs font-semibold text-[#1E3A8A] hover:underline"
-                >
-                  ดูทั้งหมด →
-                </Link>
-              </div>
-
-              {myTasks.length === 0 ? (
-                <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 py-10 text-center">
-                  <p className="text-sm text-slate-400">
-                    ยังไม่มีงานค้างสำหรับบัญชีนี้
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setCreateOpen(true)}
-                    className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-[#1E3A8A] px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    <span>สร้างงานใหม่</span>
-                  </button>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {myTasks.slice(0, 5).map((t) => {
-                    const dept = departments.find((d) => d.id === t.departmentId);
-                    const progress = calcTaskProgress(t.subtasks);
-                    const st = getStatusStyle(t.status);
-                    const nextAction = NEXT_STATUS_ACTION[t.status];
-                    return (
-                      <div
-                        key={t.id}
-                        onClick={() => setSelectedTaskId(t.id)}
-                        className="cursor-pointer rounded-2xl border border-slate-100 bg-slate-50/70 p-4 transition hover:border-blue-200 hover:bg-white"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-mono text-xs font-bold text-slate-400">
-                              {t.code}
-                            </span>
-                            {dept && (
-                              <span
-                                className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${dept.badgeBg} ${dept.badgeText}`}
-                              >
-                                {dept.name}
-                              </span>
-                            )}
-                            <span
-                              className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${getPriorityStyle(
-                                t.priority
-                              )}`}
-                            >
-                              {t.priority}
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <span
-                              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-0.5 text-xs font-semibold ${st.bg} ${st.text}`}
-                            >
-                              <span
-                                className={`h-1.5 w-1.5 rounded-full ${st.dot}`}
-                              />
-                              {t.status}
-                            </span>
-                            {nextAction && (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  updateTaskStatus(t.id, nextAction.next);
-                                }}
-                                className="rounded-full bg-[#1E3A8A]/10 px-3 py-1 text-xs font-semibold text-[#1E3A8A] transition hover:bg-[#1E3A8A] hover:text-white"
-                              >
-                                {nextAction.label} →
-                              </button>
-                            )}
-                          </div>
-                        </div>
-
-                        <p className="mt-2 text-sm font-bold text-slate-900 sm:text-base">
-                          {t.title}
-                        </p>
-
-                        <div className="mt-3 flex items-center justify-between gap-4">
-                          <div className="flex-1">
-                            <div className="mb-1 flex items-center justify-between text-xs text-slate-500">
-                              <span>
-                                Checklist (
-                                {t.subtasks.filter((s) => s.done).length}/
-                                {t.subtasks.length})
-                              </span>
-                              <span className="font-bold text-[#1E3A8A]">
-                                {progress}%
-                              </span>
-                            </div>
-                            <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200">
-                              <div
-                                className={`h-full rounded-full ${
-                                  progress === 100
-                                    ? "bg-emerald-500"
-                                    : "bg-blue-600"
-                                }`}
-                                style={{ width: `${progress}%` }}
-                              />
-                            </div>
-                          </div>
-                          <span className="text-xs text-slate-500">
-                            ส่ง {formatThaiShortDate(t.dueDate)}
-                          </span>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            {/* Right Column: Announcements + Recent Activity */}
-            <div className="space-y-6">
-              <div className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-card">
-                <div className="mb-3 flex items-center justify-between">
-                  <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
-                    <Megaphone className="h-4 w-4 text-amber-500" />
-                    <span>ประกาศล่าสุด</span>
-                  </h2>
-                  <Link
-                    href="/announcements"
-                    className="text-xs font-semibold text-[#1E3A8A] hover:underline"
-                  >
-                    ทั้งหมด
-                  </Link>
-                </div>
-                {announcements.length === 0 ? (
-                  <p className="py-4 text-center text-xs text-slate-400">
-                    ยังไม่มีประกาศในระบบ
-                  </p>
-                ) : (
-                  <div className="space-y-3">
-                    {announcements.slice(0, 2).map((ann) => {
-                      const ack = ann.acknowledgedByIds.includes(currentUser.id);
-                      return (
-                        <div
-                          key={ann.id}
-                          className="rounded-2xl border border-slate-100 bg-slate-50/70 p-3.5"
-                        >
-                          <div className="flex items-center justify-between text-[11px]">
-                            <span className="rounded-full bg-blue-50 px-2.5 py-0.5 font-semibold text-[#1E3A8A]">
-                              {ann.category}
-                            </span>
-                            <span className="text-slate-400">
-                              {ann.createdAt}
-                            </span>
-                          </div>
-                          <p className="mt-2 text-sm font-bold text-slate-900">
-                            {ann.title}
-                          </p>
-                          <p className="mt-1 line-clamp-2 text-xs text-slate-600">
-                            {ann.content}
-                          </p>
-                          <div className="mt-2.5 flex items-center justify-between">
-                            <span className="text-[11px] text-slate-500">
-                              รับทราบ {ann.acknowledgedByIds.length}/
-                              {members.length} คน
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => toggleAcknowledgeAnnouncement(ann.id)}
-                              className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold transition ${
-                                ack
-                                  ? "bg-emerald-50 text-emerald-700"
-                                  : "bg-[#1E3A8A] text-white hover:bg-blue-800"
-                              }`}
-                            >
-                              {ack && <Check className="h-3 w-3" />}
-                              <span>{ack ? "รับทราบแล้ว" : "กดรับทราบ"}</span>
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              <div className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-card">
-                <div className="mb-3 flex items-center justify-between">
-                  <h2 className="text-base font-bold text-slate-900">
-                    กิจกรรมล่าสุด
-                  </h2>
-                  <Link
-                    href="/ai"
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#1E3A8A] hover:underline"
-                  >
-                    <Sparkles className="h-3.5 w-3.5" />
-                    <span>ถาม AI</span>
-                  </Link>
-                </div>
-                {activityLogs.length === 0 ? (
-                  <p className="py-4 text-center text-xs text-slate-400">
-                    ยังไม่มีประวัติกิจกรรม
-                  </p>
-                ) : (
-                  <div className="space-y-3">
-                    {activityLogs.slice(0, 4).map((log) => {
-                      const actor = members.find((m) => m.id === log.actorId);
-                      return (
-                        <div key={log.id} className="flex items-start gap-2.5">
-                          <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-blue-600" />
-                          <div className="min-w-0 flex-1">
-                            <p className="text-xs font-semibold text-slate-800">
-                              {actor?.name} · {log.action}
-                            </p>
-                            {log.detail && (
-                              <p className="truncate text-[11px] text-slate-500">
-                                {log.detail}
-                              </p>
-                            )}
-                            <p className="text-[11px] text-slate-400">
-                              {log.timestamp}
-                            </p>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* TAB: MY TASKS FOCUSED */}
-      {tab === "my" && (
-        <div className="rounded-3xl border border-slate-200/80 bg-white p-6 shadow-card">
-          <h2 className="mb-4 text-lg font-bold text-slate-900">
-            งานที่เกี่ยวข้องกับฉัน ({myTasks.length})
-          </h2>
-          {myTasks.length === 0 ? (
-            <p className="py-8 text-center text-sm text-slate-400">
-              ไม่มีงานค้างในขณะนี้
-            </p>
           ) : (
-            <div className="space-y-3">
-              {myTasks.map((t) => {
-                const dept = departments.find((d) => d.id === t.departmentId);
-                const progress = calcTaskProgress(t.subtasks);
-                const st = getStatusStyle(t.status);
-                const nextAction = NEXT_STATUS_ACTION[t.status];
+            <div className="divide-y divide-slate-100">
+              {displayedTasks.slice(0, 6).map((task) => {
+                const progress = calcTaskProgress(task.subtasks);
+                const statusStyle = getStatusStyle(task.status);
+                const dept = departments.find((d) => d.id === task.departmentId);
                 return (
-                  <div
-                    key={t.id}
-                    onClick={() => setSelectedTaskId(t.id)}
-                    className="flex cursor-pointer flex-col justify-between gap-3 rounded-2xl border border-slate-100 bg-slate-50/70 p-4 transition hover:border-blue-200 hover:bg-white sm:flex-row sm:items-center"
+                  <button
+                    key={task.id}
+                    type="button"
+                    onClick={() => setSelectedTaskId(task.id)}
+                    className="flex w-full items-center gap-3.5 py-3.5 text-left transition hover:bg-slate-50/80 sm:px-2 sm:rounded-xl"
                   >
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono text-xs font-bold text-slate-400">
-                          {t.code}
-                        </span>
-                        <span className="rounded-full bg-white px-2.5 py-0.5 text-xs font-semibold text-slate-600">
-                          {dept?.name ?? "งานส่วนตัว"}
-                        </span>
-                        <span
-                          className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${st.bg} ${st.text}`}
-                        >
-                          {t.status}
-                        </span>
-                      </div>
-                      <p className="mt-1.5 text-sm font-bold text-slate-900">
-                        {t.title}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <span className="text-xs font-bold text-[#1E3A8A]">
-                        {progress}%
-                      </span>
-                      {nextAction && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            updateTaskStatus(t.id, nextAction.next);
-                          }}
-                          className="rounded-full bg-[#1E3A8A]/10 px-3 py-1.5 text-xs font-semibold text-[#1E3A8A] hover:bg-[#1E3A8A] hover:text-white"
-                        >
-                          {nextAction.label} →
-                        </button>
+                    <span
+                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-white ${getTaskIconBg(
+                        task.status
+                      )}`}
+                    >
+                      {task.status === "Blocked" ? (
+                        <AlertOctagon className="h-5 w-5" />
+                      ) : task.status === "Completed" ? (
+                        <CheckCircle2 className="h-5 w-5" />
+                      ) : (
+                        <Clock className="h-5 w-5" />
                       )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      )}
+                    </span>
 
-      {/* TAB: REVIEW FOCUSED */}
-      {tab === "review" && (
-        <div className="rounded-3xl border border-slate-200/80 bg-white p-6 shadow-card">
-          <h2 className="mb-4 text-lg font-bold text-slate-900">
-            งานที่รอตรวจสอบ &amp; กำลังแก้ไข ({needsAttention.length})
-          </h2>
-          {needsAttention.length === 0 ? (
-            <p className="py-8 text-center text-sm text-slate-400">
-              ไม่มีงานที่รอตรวจสอบหรือส่งกลับแก้ไข
-            </p>
-          ) : (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {needsAttention.map((t) => {
-                const st = getStatusStyle(t.status);
-                const latestSub = t.submissions[0];
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => setSelectedTaskId(t.id)}
-                    className="rounded-2xl border border-slate-100 bg-slate-50/70 p-4 text-left transition hover:border-blue-200 hover:bg-white"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="font-mono text-xs font-bold text-slate-400">
-                        {t.code}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="truncate text-sm font-bold text-slate-900">
+                          {task.title}
+                        </p>
+                        <span className="shrink-0 text-xs font-bold text-slate-500">
+                          {progress}%
+                        </span>
+                      </div>
+                      <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-100">
+                        <div
+                          className={`h-full rounded-full transition-all ${
+                            task.status === "Blocked"
+                              ? "bg-rose-500"
+                              : "bg-[#109B68]"
+                          }`}
+                          style={{ width: `${Math.max(progress, task.status === "Completed" ? 100 : 4)}%` }}
+                        />
+                      </div>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
+                        <span className="font-mono font-semibold text-slate-500">
+                          {task.code}
+                        </span>
+                        {dept && <span>· {dept.shortName || dept.name}</span>}
+                        {task.blockedReason && task.status === "Blocked" && (
+                          <span className="truncate font-semibold text-rose-600">
+                            · ติดปัญหา: {task.blockedReason}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="hidden shrink-0 flex-col items-end gap-1 sm:flex">
+                      <span
+                        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${statusStyle.bg} ${statusStyle.text} ${statusStyle.border}`}
+                      >
+                        <span className={`h-1.5 w-1.5 rounded-full ${statusStyle.dot}`} />
+                        {task.status}
                       </span>
                       <span
-                        className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${st.bg} ${st.text}`}
+                        className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${getPriorityStyle(
+                          task.priority
+                        )}`}
                       >
-                        {t.status}
+                        ส่ง {formatThaiShortDate(task.dueDate)}
                       </span>
                     </div>
-                    <p className="mt-2 text-sm font-bold text-slate-900">
-                      {t.title}
-                    </p>
-                    {latestSub && (
-                      <p className="mt-1 text-xs text-slate-500">
-                        ไฟล์ล่าสุด: V{latestSub.version} · {latestSub.fileName}
-                      </p>
-                    )}
                   </button>
                 );
               })}
             </div>
           )}
-        </div>
-      )}
+        </section>
 
-      {/* TAB: MEMBERS & ONLINE */}
-      {tab === "members" && (
-        <div className="rounded-3xl border border-slate-200/80 bg-white p-6 shadow-card">
-          <div className="mb-4 flex items-center justify-between">
-            <h2 className="text-lg font-bold text-slate-900">
-              สมาชิก &amp; สถานะออนไลน์ ({members.length})
-            </h2>
+        <div className="flex flex-col gap-5 lg:col-span-5">
+          {/* Upcoming Deadlines & Events */}
+          <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="text-base font-bold text-slate-900">
+                กำหนดส่ง & กิจกรรมใกล้ถึง
+              </h2>
+              <Link
+                href="/calendar"
+                className="text-xs font-semibold text-[#109B68] hover:underline"
+              >
+                ดูปฏิทิน
+              </Link>
+            </div>
+
+            {upcomingDeadlines.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-slate-200 py-8 text-center text-xs text-slate-400">
+                ยังไม่มีกำหนดการที่กำลังจะถึง
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {upcomingDeadlines.map((ev) => {
+                  const box = parseDateBox(ev.date);
+                  return (
+                    <div
+                      key={ev.id}
+                      onClick={() => ev.taskId && setSelectedTaskId(ev.taskId)}
+                      className={`flex items-center gap-3 rounded-xl border border-slate-100 bg-[#FAFBFD] p-2.5 transition ${
+                        ev.taskId ? "cursor-pointer hover:border-emerald-200 hover:bg-emerald-50/30" : ""
+                      }`}
+                    >
+                      <div
+                        className={`flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-xl border bg-white ${
+                          ev.kind === "blocked" ? "border-rose-200 text-rose-600" : "border-slate-200 text-slate-800"
+                        }`}
+                      >
+                        <span className="text-[10px] font-bold uppercase leading-none text-slate-400">
+                          {box.month}
+                        </span>
+                        <span className="mt-0.5 text-lg font-extrabold leading-none">
+                          {box.day}
+                        </span>
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-bold text-slate-900">
+                          {ev.title}
+                        </p>
+                        <p className="truncate text-xs text-slate-500">{ev.meta}</p>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {/* Pinned Announcements */}
+          <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="flex items-center gap-1.5 text-base font-bold text-slate-900">
+                <Megaphone className="h-4 w-4 text-[#109B68]" />
+                ประกาศสำคัญ
+              </h2>
+              <Link
+                href="/announcements"
+                className="text-xs font-semibold text-[#109B68] hover:underline"
+              >
+                ดูทั้งหมด
+              </Link>
+            </div>
+
+            {pinnedAnnouncements.length === 0 ? (
+              <p className="py-4 text-center text-xs text-slate-400">
+                ยังไม่มีประกาศในระบบ
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {pinnedAnnouncements.map((a) => {
+                  const acked = a.acknowledgedByIds.includes(currentUser.id);
+                  return (
+                    <div
+                      key={a.id}
+                      className="rounded-xl border border-slate-100 bg-[#FAFBFD] p-3"
+                    >
+                      <p className="truncate text-sm font-bold text-slate-900">
+                        {a.title}
+                      </p>
+                      <p className="mt-0.5 line-clamp-2 text-xs text-slate-500">
+                        {a.content}
+                      </p>
+                      <div className="mt-2 flex items-center justify-between">
+                        <span className="text-[11px] text-slate-400">
+                          รับทราบ {a.acknowledgedByIds.length} คน
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => toggleAcknowledgeAnnouncement(a.id)}
+                          className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                            acked
+                              ? "bg-emerald-100 text-[#0D875A]"
+                              : "bg-[#0B1C36] text-white hover:bg-[#109B68]"
+                          }`}
+                        >
+                          <Check className="h-3 w-3" />
+                          {acked ? "รับทราบแล้ว" : "กดรับทราบ"}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </div>
+      </div>
+
+      {/* Bottom Row: Pinned Resources & Knowledge Strip */}
+      <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="text-base font-bold text-slate-900">
+            ทรัพยากรและคู่มือปักหมุด
+          </h2>
+          <div className="flex items-center gap-3 text-xs font-semibold">
+            <Link href="/knowledge" className="text-[#109B68] hover:underline">
+              คลังความรู้
+            </Link>
             <Link
-              href="/departments"
-              className="text-xs font-semibold text-[#1E3A8A] hover:underline"
+              href="/files"
+              className="inline-flex items-center gap-1 text-slate-600 hover:text-slate-900"
             >
-              จัดการกลุ่ม &amp; ตำแหน่ง →
+              คลังไฟล์ <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           </div>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {members.map((m) => (
-              <div
-                key={m.id}
-                className="flex items-center justify-between rounded-2xl border border-slate-100 bg-slate-50/70 p-4"
+        </div>
+
+        {pinnedResources.length === 0 ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-slate-200 bg-slate-50/60 px-4 py-4">
+            <div className="flex items-center gap-2 text-xs text-slate-500">
+              <FolderOpen className="h-4 w-4 text-slate-400" />
+              <span>ยังไม่มีไฟล์หรือคู่มือปักหมุด เริ่มเพิ่มคู่มือ SOP หรืออัปโหลดไฟล์งานแรกได้เลย</span>
+            </div>
+            <Link
+              href="/knowledge"
+              className="inline-flex items-center gap-1 rounded-lg bg-[#0B1C36] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#109B68]"
+            >
+              <BookOpen className="h-3.5 w-3.5" />
+              เปิดคลังความรู้
+            </Link>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {pinnedResources.map((item) => (
+              <Link
+                key={item.id}
+                href={item.href}
+                className="flex items-center gap-3 rounded-xl border border-slate-200/80 bg-[#FAFBFD] p-3 transition hover:border-emerald-300 hover:bg-emerald-50/30"
               >
-                <div className="flex items-center gap-3">
-                  <span
-                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
-                    style={{ backgroundColor: m.avatarColor }}
-                  >
-                    {m.initials}
-                  </span>
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-bold text-slate-900">
-                      {m.name}
-                    </p>
-                    <p className="truncate text-xs text-slate-500">
-                      {m.title || m.role}
-                    </p>
-                  </div>
-                </div>
                 <span
-                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
-                    m.isOnline
-                      ? "bg-emerald-50 text-emerald-700"
-                      : "bg-slate-100 text-slate-500"
-                  }`}
+                  className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[10px] font-extrabold text-white ${item.badge.bg}`}
                 >
-                  <span
-                    className={`h-1.5 w-1.5 rounded-full ${
-                      m.isOnline ? "bg-emerald-500" : "bg-slate-400"
-                    }`}
-                  />
-                  {m.isOnline ? "ออนไลน์" : "ออฟไลน์"}
+                  {item.badge.label}
                 </span>
-              </div>
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-bold text-slate-900">
+                    {item.title}
+                  </p>
+                  <p className="truncate text-xs text-slate-400">{item.sub}</p>
+                </div>
+              </Link>
             ))}
           </div>
-        </div>
-      )}
+        )}
+      </section>
 
       <TaskModal taskId={selectedTaskId} onClose={() => setSelectedTaskId(null)} />
       <CreateTaskModal

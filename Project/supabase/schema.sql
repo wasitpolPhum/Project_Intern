@@ -71,7 +71,10 @@ CREATE TABLE IF NOT EXISTS public.tasks (
   title TEXT NOT NULL,
   description TEXT NOT NULL DEFAULT '',
   priority TEXT NOT NULL CHECK (priority IN ('High', 'Medium', 'Low')) DEFAULT 'Medium',
-  status TEXT NOT NULL CHECK (status IN ('To Do', 'In Progress', 'Pending Review', 'Revision Required', 'Completed', 'On Hold')) DEFAULT 'To Do',
+  status TEXT NOT NULL CHECK (status IN ('To Do', 'In Progress', 'Pending Review', 'Revision Required', 'Blocked', 'Completed', 'On Hold')) DEFAULT 'To Do',
+  objective TEXT,
+  reviewer_id TEXT REFERENCES public.profiles(id) ON DELETE SET NULL,
+  blocked_reason TEXT,
   start_date TEXT NOT NULL,
   due_date TEXT NOT NULL,
   created_by_id TEXT NOT NULL REFERENCES public.profiles(id),
@@ -238,13 +241,78 @@ CREATE TABLE IF NOT EXISTS public.knowledge_documents (
   id TEXT PRIMARY KEY,
   workspace_id TEXT NOT NULL DEFAULT 'ws-main' REFERENCES public.workspaces(id) ON DELETE CASCADE,
   title TEXT NOT NULL,
-  category TEXT NOT NULL,
+  category TEXT NOT NULL CHECK (category IN ('SOP', 'FAQ', 'Troubleshooting', 'Onboarding', 'Playbook', 'Policy')),
   department_id TEXT REFERENCES public.departments(id) ON DELETE SET NULL,
   author_id TEXT NOT NULL REFERENCES public.profiles(id),
+  owner_id TEXT REFERENCES public.profiles(id) ON DELETE SET NULL,
+  approver_id TEXT REFERENCES public.profiles(id) ON DELETE SET NULL,
+  review_date TEXT,
   updated_at_label TEXT NOT NULL,
   read_time TEXT NOT NULL,
   summary TEXT NOT NULL,
   sections_json JSONB NOT NULL DEFAULT '[]'::jsonb
+);
+
+CREATE TABLE IF NOT EXISTS public.decision_logs (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL DEFAULT 'ws-main' REFERENCES public.workspaces(id) ON DELETE CASCADE,
+  department_id TEXT REFERENCES public.departments(id) ON DELETE SET NULL,
+  task_id TEXT REFERENCES public.tasks(id) ON DELETE SET NULL,
+  date TEXT NOT NULL,
+  topic TEXT NOT NULL,
+  decision TEXT NOT NULL,
+  reason TEXT,
+  approver_id TEXT REFERENCES public.profiles(id) ON DELETE SET NULL,
+  created_by_id TEXT REFERENCES public.profiles(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.handovers (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL DEFAULT 'ws-main' REFERENCES public.workspaces(id) ON DELETE CASCADE,
+  department_id TEXT REFERENCES public.departments(id) ON DELETE SET NULL,
+  departing_member_id TEXT NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  successor_member_id TEXT REFERENCES public.profiles(id) ON DELETE SET NULL,
+  status TEXT NOT NULL CHECK (status IN ('Draft', 'Pending Approval', 'Approved')) DEFAULT 'Draft',
+  notes TEXT,
+  key_contacts TEXT,
+  common_issues TEXT,
+  task_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+  file_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+  checklist JSONB NOT NULL DEFAULT '[]'::jsonb,
+  approved_by_id TEXT REFERENCES public.profiles(id) ON DELETE SET NULL,
+  approved_at TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.employee_expertise (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL DEFAULT 'ws-main' REFERENCES public.workspaces(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  topic TEXT NOT NULL,
+  level TEXT NOT NULL CHECK (level IN ('Beginner', 'Intermediate', 'Expert')) DEFAULT 'Intermediate',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.task_message_links (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL DEFAULT 'ws-main' REFERENCES public.workspaces(id) ON DELETE CASCADE,
+  task_id TEXT NOT NULL REFERENCES public.tasks(id) ON DELETE CASCADE,
+  message_id TEXT NOT NULL REFERENCES public.messages(id) ON DELETE CASCADE,
+  channel_id TEXT REFERENCES public.channels(id) ON DELETE SET NULL,
+  created_by_id TEXT REFERENCES public.profiles(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.audit_logs (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL DEFAULT 'ws-main' REFERENCES public.workspaces(id) ON DELETE CASCADE,
+  entity_type TEXT NOT NULL,
+  entity_id TEXT NOT NULL,
+  action TEXT NOT NULL,
+  actor_id TEXT REFERENCES public.profiles(id) ON DELETE SET NULL,
+  payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE TABLE IF NOT EXISTS public.project_archives (
