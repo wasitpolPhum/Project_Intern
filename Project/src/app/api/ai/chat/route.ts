@@ -13,12 +13,74 @@ interface RequestPayload {
   model?: string;
 }
 
-const DEFAULT_MODEL = "gemini-2.5-flash";
+const DEFAULT_MODEL = "gemini-3.8-flash";
 const ALLOWED_MODELS = new Set([
+  "gemini-3.8-flash",
+  "gemini-3.6-flash",
+  "gemini-3.5-flash-lite",
+  "gemini-3-flash-preview",
+  "gemini-3.1-pro-preview",
   "gemini-2.5-flash",
   "gemini-2.5-pro",
-  "gemini-2.0-flash",
+  "gemini-2.5-flash-lite",
 ]);
+const FALLBACK_MODELS = [
+  "gemini-3.8-flash",
+  "gemini-3.6-flash",
+  "gemini-3.5-flash-lite",
+  "gemini-3-flash-preview",
+  "gemini-2.5-flash",
+];
+
+function isModelUnavailable(status: number, message?: string): boolean {
+  if (status === 404) return true;
+  const m = (message ?? "").toLowerCase();
+  return (
+    m.includes("no longer available") ||
+    m.includes("is not found") ||
+    m.includes("not supported for generatecontent")
+  );
+}
+
+async function discoverFallbackModel(
+  apiKey: string,
+  tried: Set<string>
+): Promise<string | null> {
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(
+        apiKey
+      )}`
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      models?: Array<{
+        name?: string;
+        supportedGenerationMethods?: string[];
+      }>;
+    };
+    const candidates = (data.models ?? [])
+      .filter((m) =>
+        m.supportedGenerationMethods?.includes("generateContent")
+      )
+      .map((m) => (m.name ?? "").replace(/^models\//, ""))
+      .filter(
+        (id) =>
+          id.startsWith("gemini-") &&
+          !tried.has(id) &&
+          !/(image|tts|embedding|vision|audio|robotics|computer-use)/i.test(id)
+      );
+    if (candidates.length === 0) return null;
+    // Prefer flash models with highest version string
+    const flashModels = candidates
+      .filter((id) => id.includes("flash"))
+      .sort()
+      .reverse();
+    return flashModels[0] ?? candidates.sort().reverse()[0] ?? null;
+  } catch {
+    return null;
+  }
+}
 
 function resolveApiKey(clientKey?: string): string {
   return (
@@ -98,6 +160,9 @@ ${JSON.stringify(body.workspaceContext ?? {}, null, 2)}`;
         role: t.role === "assistant" ? "model" : "user",
         parts: [{ text: t.content }],
       }));
+    while (historyContents.length > 0 && historyContents[0].role === "model") {
+      historyContents.shift();
+    }
 
     const contents = [
       ...historyContents,
@@ -124,23 +189,60 @@ ${JSON.stringify(body.workspaceContext ?? {}, null, 2)}`;
       });
     };
 
-    let activeModel = requestedModel;
-    let geminiRes = await callGemini(activeModel);
-    if (geminiRes.status === 404 && activeModel !== "gemini-2.0-flash") {
-      activeModel = "gemini-2.0-flash";
-      geminiRes = await callGemini(activeModel);
-    }
+    const triedModels = new Set<string>();
+    const candidateQueue = [
+      requestedModel,
+      ...FALLBACK_MODELS.filter((m) => m !== requestedModel),
+    ];
 
-    if (!geminiRes.ok) {
-      const errJson = (await geminiRes.json().catch(() => ({}))) as {
+    let activeModel = requestedModel;
+    let geminiRes: Response | null = null;
+    let lastErrorMessage = "";
+
+    for (const candidate of candidateQueue) {
+      if (triedModels.has(candidate)) continue;
+      triedModels.add(candidate);
+      activeModel = candidate;
+      const res = await callGemini(candidate);
+      if (res.ok) {
+        geminiRes = res;
+        break;
+      }
+      const errJson = (await res.json().catch(() => ({}))) as {
         error?: { message?: string };
       };
+      lastErrorMessage =
+        errJson.error?.message || `Gemini API ตอบกลับสถานะ ${res.status}`;
+      if (!isModelUnavailable(res.status, errJson.error?.message)) {
+        return NextResponse.json(
+          { ok: false, error: lastErrorMessage },
+          { status: 200 }
+        );
+      }
+    }
+
+    if (!geminiRes) {
+      const discovered = await discoverFallbackModel(apiKey, triedModels);
+      if (discovered) {
+        activeModel = discovered;
+        const res = await callGemini(discovered);
+        if (res.ok) {
+          geminiRes = res;
+        } else {
+          const errJson = (await res.json().catch(() => ({}))) as {
+            error?: { message?: string };
+          };
+          lastErrorMessage =
+            errJson.error?.message || `Gemini API ตอบกลับสถานะ ${res.status}`;
+        }
+      }
+    }
+
+    if (!geminiRes) {
       return NextResponse.json(
         {
           ok: false,
-          error:
-            errJson.error?.message ||
-            `Gemini API ตอบกลับสถานะ ${geminiRes.status}`,
+          error: lastErrorMessage || "ไม่พบโมเดล Gemini ที่ใช้งานได้สำหรับ API Key นี้",
         },
         { status: 200 }
       );

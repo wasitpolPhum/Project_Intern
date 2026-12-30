@@ -46,9 +46,11 @@ const SUGGESTED_PROMPTS = [
 ];
 
 const MODEL_OPTIONS = [
-  { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash (เร็ว)" },
-  { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro (วิเคราะห์ลึก)" },
-  { id: "gemini-2.0-flash", label: "Gemini 2.0 Flash" },
+  { id: "gemini-3.8-flash", label: "Gemini 3.8 Flash (แนะนำ)" },
+  { id: "gemini-3.6-flash", label: "Gemini 3.6 Flash (เสถียร)" },
+  { id: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash-Lite (เร็วมาก)" },
+  { id: "gemini-3.1-pro-preview", label: "Gemini 3.1 Pro (วิเคราะห์ลึก)" },
+  { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash" },
 ];
 
 export default function AIAssistantPage() {
@@ -72,7 +74,7 @@ export default function AIAssistantPage() {
     {
       id: "ai-welcome",
       role: "assistant",
-      content: `สวัสดีคุณ ${currentUser.name} ครับ! ผมคือ Workspace AI ที่เชื่อมต่อกับ **Google Gemini** และข้อมูลจริงในบัญชีของคุณ\n\nคุณสามารถถามสรุปงานประจำวัน วิเคราะห์ความคืบหน้าของกลุ่มงาน ค้นหาไฟล์หรือข้อความแชท หรือสั่งให้ Gemini ช่วยวางแผนและแตก Checklist เป็นงานจริงได้ทันที`,
+      content: `สวัสดีคุณ ${currentUser.name} ครับ! ผมคือ Workspace AI ที่เชื่อมต่อกับ Google Gemini และข้อมูลจริงในบัญชีของคุณ\n\nคุณสามารถถามสรุปงานประจำวัน วิเคราะห์ความคืบหน้าของกลุ่มงาน ค้นหาไฟล์หรือข้อความแชท หรือสั่งให้ Gemini ช่วยวางแผนและแตก Checklist เป็นงานจริงได้ทันที`,
     },
   ]);
   const [input, setInput] = useState("");
@@ -83,7 +85,7 @@ export default function AIAssistantPage() {
   const [localApiKey, setLocalApiKey] = useState("");
   const [keyInput, setKeyInput] = useState("");
   const [showKeyPanel, setShowKeyPanel] = useState(false);
-  const [selectedModel, setSelectedModel] = useState("gemini-2.5-flash");
+  const [selectedModel, setSelectedModel] = useState("gemini-3.8-flash");
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
 
   useEffect(() => {
