@@ -8,6 +8,7 @@ import {
   MessageSquare,
   Pin,
   Send,
+  Trash2,
 } from "lucide-react";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { Announcement } from "@/types/workspace";
@@ -32,6 +33,7 @@ export default function AnnouncementsPage() {
     togglePinAnnouncement,
     reactAnnouncement,
     addAnnouncementComment,
+    deleteAnnouncement,
   } = useWorkspace();
 
   const [category, setCategory] = useState<"All" | Announcement["category"]>("All");
@@ -96,7 +98,7 @@ export default function AnnouncementsPage() {
                     onClick={() => setCategory(cat)}
                     className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs font-semibold transition ${
                       active
-                        ? "bg-[#1E3A8A] text-white"
+                        ? "bg-[#109B68] text-white"
                         : "text-slate-600 hover:bg-slate-50"
                     }`}
                   >
@@ -182,7 +184,7 @@ export default function AnnouncementsPage() {
 
                 <button
                   type="submit"
-                  className="rounded-xl bg-[#1E3A8A] px-4 py-2 text-xs font-bold text-white hover:bg-blue-800"
+                  className="rounded-xl bg-[#109B68] px-4 py-2 text-xs font-bold text-white hover:bg-[#0D875A]"
                 >
                   โพสต์ประกาศ
                 </button>
@@ -236,6 +238,25 @@ export default function AnnouncementsPage() {
                     >
                       <Pin className="h-4 w-4" />
                     </button>
+                    {(currentUser.role === "Admin" ||
+                      ann.authorId === currentUser.id) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (
+                            window.confirm(
+                              `ต้องการลบประกาศ "${ann.title}" ใช่หรือไม่?`
+                            )
+                          ) {
+                            deleteAnnouncement(ann.id);
+                          }
+                        }}
+                        title="ลบประกาศนี้"
+                        className="rounded-lg p-1.5 text-slate-300 hover:bg-rose-50 hover:text-rose-600"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -261,7 +282,7 @@ export default function AnnouncementsPage() {
                     className={`flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
                       ack
                         ? "bg-emerald-100 text-emerald-800"
-                        : "bg-[#1E3A8A] text-white hover:bg-blue-800"
+                        : "bg-[#109B68] text-white hover:bg-[#0D875A]"
                     }`}
                   >
                     <CheckCircle2 className="h-3.5 w-3.5" />

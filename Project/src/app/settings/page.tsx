@@ -9,6 +9,7 @@ import {
   LogOut,
   RefreshCw,
   Shield,
+  User as UserIcon,
   Users,
 } from "lucide-react";
 import { useWorkspace } from "@/context/WorkspaceContext";
@@ -26,6 +27,16 @@ const ROLE_MATRIX = [
   { role: "Viewer", desc: "ดูภาพรวมและเอกสารที่ได้รับอนุญาต (Read-only)" },
 ];
 
+const AVATAR_COLORS = [
+  "#0B1C36",
+  "#109B68",
+  "#2563EB",
+  "#7C3AED",
+  "#D97706",
+  "#DC2626",
+  "#0E7490",
+];
+
 export default function SettingsPage() {
   const {
     members,
@@ -37,10 +48,33 @@ export default function SettingsPage() {
     refreshFromSupabase,
     signOutSupabase,
     updateMemberRole,
+    updateCurrentProfile,
   } = useWorkspace();
 
   const [liveStats, setLiveStats] = useState<SupabaseLiveStats | null>(null);
   const [loadingStats, setLoadingStats] = useState(false);
+  const [profileName, setProfileName] = useState(currentUser.name);
+  const [profileTitle, setProfileTitle] = useState(currentUser.title);
+  const [profileColor, setProfileColor] = useState(currentUser.avatarColor || "#0B1C36");
+  const [profileSaved, setProfileSaved] = useState(false);
+
+  useEffect(() => {
+    setProfileName(currentUser.name);
+    setProfileTitle(currentUser.title);
+    setProfileColor(currentUser.avatarColor || "#0B1C36");
+  }, [currentUser.name, currentUser.title, currentUser.avatarColor]);
+
+  const handleSaveProfile = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!profileName.trim()) return;
+    updateCurrentProfile({
+      name: profileName.trim(),
+      title: profileTitle.trim(),
+      avatarColor: profileColor,
+    });
+    setProfileSaved(true);
+    setTimeout(() => setProfileSaved(false), 2500);
+  };
 
   const loadStats = async () => {
     setLoadingStats(true);
@@ -59,14 +93,11 @@ export default function SettingsPage() {
     <div className="mx-auto max-w-6xl space-y-6">
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-blue-600">
-            Workspace / Supabase Live & Access Control
-          </p>
-          <h1 className="mt-1 text-2xl font-extrabold text-slate-900">
-            เชื่อมต่อฐานข้อมูล Supabase จริง & ตั้งค่าสิทธิ์ (RBAC)
+          <h1 className="text-2xl font-extrabold text-slate-900">
+            ตั้งค่าโปรไฟล์และสิทธิ์ผู้ใช้งาน (RBAC)
           </h1>
-          <p className="text-sm text-slate-500">
-            ตรวจสอบสถานะตารางจริงจาก Supabase PostgreSQL พร้อม Realtime Sync และบัญชีผู้ใช้งานจริง
+          <p className="mt-0.5 text-sm text-slate-500">
+            แก้ไขข้อมูลส่วนตัว จัดการบทบาทสมาชิก และตรวจสอบการเชื่อมต่อระบบ
           </p>
         </div>
 
@@ -79,7 +110,86 @@ export default function SettingsPage() {
         </button>
       </div>
 
-      {/* Live Supabase Inspector Card */}
+      {/* Personal Profile Editor */}
+      <form
+        onSubmit={handleSaveProfile}
+        className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-card"
+      >
+        <div className="mb-4 flex items-center justify-between">
+          <h2 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
+            <UserIcon className="h-4 w-4 text-[#109B68]" />
+            แก้ไขโปรไฟล์ส่วนตัว
+          </h2>
+          {profileSaved && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-[#0D875A]">
+              <CheckCircle2 className="h-3 w-3" />
+              บันทึกข้อมูลแล้ว
+            </span>
+          )}
+        </div>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-12 sm:items-end">
+          <div className="flex items-center gap-3 sm:col-span-4">
+            <span
+              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-sm font-bold text-white shadow-sm"
+              style={{ backgroundColor: profileColor }}
+            >
+              {(profileName || currentUser.name).replace(/\s+/g, "").slice(0, 2).toUpperCase() || "WS"}
+            </span>
+            <div className="min-w-0 flex-1">
+              <label className="mb-1 block text-[11px] font-bold text-slate-500">
+                ชื่อ-นามสกุล
+              </label>
+              <input
+                required
+                value={profileName}
+                onChange={(e) => setProfileName(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold outline-none focus:border-[#109B68]"
+              />
+            </div>
+          </div>
+          <div className="sm:col-span-4">
+            <label className="mb-1 block text-[11px] font-bold text-slate-500">
+              ตำแหน่ง / บทบาทหน้าที่
+            </label>
+            <input
+              value={profileTitle}
+              onChange={(e) => setProfileTitle(e.target.value)}
+              placeholder="เช่น นักศึกษา, Designer, Developer"
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold outline-none focus:border-[#109B68]"
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <label className="mb-1.5 block text-[11px] font-bold text-slate-500">
+              สีโปรไฟล์
+            </label>
+            <div className="flex flex-wrap gap-1.5">
+              {AVATAR_COLORS.map((col) => (
+                <button
+                  key={col}
+                  type="button"
+                  onClick={() => setProfileColor(col)}
+                  className={`h-6 w-6 rounded-full transition ${
+                    profileColor === col ? "ring-2 ring-[#109B68] ring-offset-2" : ""
+                  }`}
+                  style={{ backgroundColor: col }}
+                  aria-label={`เลือกสี ${col}`}
+                />
+              ))}
+            </div>
+          </div>
+          <div className="sm:col-span-2">
+            <button
+              type="submit"
+              className="w-full rounded-xl bg-[#109B68] px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-[#0D875A]"
+            >
+              บันทึกโปรไฟล์
+            </button>
+          </div>
+        </div>
+      </form>
+
+      {/* Live Supabase Inspector Card (Admin Only) */}
+      {currentUser.role === "Admin" && (
       <div className="rounded-2xl border border-emerald-200 bg-white p-6 shadow-card">
         <div className="flex flex-col justify-between gap-4 border-b border-slate-100 pb-4 sm:flex-row sm:items-center">
           <div className="flex items-center gap-3">
@@ -231,6 +341,7 @@ export default function SettingsPage() {
           </div>
         )}
       </div>
+      )}
 
       {/* Authenticated Session Card */}
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-card">
@@ -267,7 +378,7 @@ export default function SettingsPage() {
               key={r.role}
               className="rounded-xl border border-slate-100 bg-slate-50 p-3.5"
             >
-              <span className="rounded-md bg-[#1E3A8A] px-2 py-0.5 text-[11px] font-bold text-white">
+              <span className="rounded-md bg-[#0B1C36] px-2 py-0.5 text-[11px] font-bold text-white">
                 {r.role}
               </span>
               <p className="mt-2 text-xs text-slate-600">{r.desc}</p>

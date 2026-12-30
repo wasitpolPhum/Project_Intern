@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { ChevronDown, ChevronUp, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { TASK_TEMPLATES } from "@/data/seed";
+import { getDefaultDueDateIso } from "@/lib/utils";
 import { TaskPriority } from "@/types/workspace";
 
 interface CreateTaskModalProps {
@@ -26,7 +27,7 @@ export function CreateTaskModal({
   initialDescription = "",
   initialDepartmentId,
   initialAssigneeIds,
-  initialDueDate = "2026-12-25",
+  initialDueDate,
   sourceMessageId,
   sourceChannelName,
   onCreated,
@@ -47,7 +48,9 @@ export function CreateTaskModal({
   const [reviewerId, setReviewerId] = useState("");
   const [projectName, setProjectName] = useState("General Operations");
   const [priority, setPriority] = useState<TaskPriority>("Medium");
-  const [dueDate, setDueDate] = useState(initialDueDate);
+  const [dueDate, setDueDate] = useState(
+    initialDueDate || getDefaultDueDateIso(3)
+  );
   const [assigneeIds, setAssigneeIds] = useState<string[]>(
     initialAssigneeIds && initialAssigneeIds.length > 0
       ? initialAssigneeIds
@@ -64,8 +67,10 @@ export function CreateTaskModal({
     if (open) {
       setTitle(initialTitle);
       setDescription(initialDescription);
+      setObjective("");
+      setReviewerId("");
       setDepartmentId(initialDepartmentId || departments[0]?.id || "");
-      setDueDate(initialDueDate);
+      setDueDate(initialDueDate || getDefaultDueDateIso(3));
       setAssigneeIds(
         initialAssigneeIds && initialAssigneeIds.length > 0
           ? initialAssigneeIds
@@ -193,7 +198,7 @@ export function CreateTaskModal({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="พิมพ์ชื่องาน เช่น ส่งรายงานวิชา CS, ทำสไลด์พรีเซนต์..."
-              className="w-full rounded-xl border border-slate-200 px-4 py-3 text-base text-slate-900 outline-none focus:border-[#1E3A8A] focus:ring-2 focus:ring-blue-100"
+              className="w-full rounded-xl border border-slate-200 px-4 py-3 text-base text-slate-900 outline-none focus:border-[#109B68] focus:ring-2 focus:ring-blue-100"
             />
           </div>
 
@@ -215,7 +220,7 @@ export function CreateTaskModal({
               <select
                 value={departmentId}
                 onChange={(e) => setDepartmentId(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-900 outline-none focus:border-[#1E3A8A]"
+                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-900 outline-none focus:border-[#109B68]"
               >
                 <option value="">งานส่วนตัว (ไม่ต้องเข้ากลุ่ม)</option>
                 {departments.map((d) => (
@@ -234,7 +239,7 @@ export function CreateTaskModal({
                 type="date"
                 value={dueDate}
                 onChange={(e) => setDueDate(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#1E3A8A]"
+                className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#109B68]"
               />
             </div>
           </div>
@@ -272,7 +277,7 @@ export function CreateTaskModal({
                   setQuickGroupName("");
                   setShowQuickGroup(false);
                 }}
-                className="rounded-lg bg-[#1E3A8A] px-3 py-2 text-xs font-bold text-white"
+                className="rounded-lg bg-[#109B68] px-3 py-2 text-xs font-bold text-white"
               >
                 บันทึกกลุ่ม
               </button>
@@ -333,7 +338,7 @@ export function CreateTaskModal({
                     onClick={() => toggleAssignee(m.id)}
                     className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
                       selected
-                        ? "border-[#1E3A8A] bg-blue-50 text-[#1E3A8A]"
+                        ? "border-[#109B68] bg-emerald-50 text-[#0D875A]"
                         : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
                     }`}
                   >
@@ -467,7 +472,7 @@ export function CreateTaskModal({
             </button>
             <button
               type="submit"
-              className="rounded-xl bg-[#1E3A8A] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800"
+              className="rounded-xl bg-[#109B68] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#0D875A]"
             >
               บันทึกงานใหม่
             </button>

@@ -103,6 +103,25 @@ export function cn(...classes: Array<string | false | null | undefined>): string
   return classes.filter(Boolean).join(" ");
 }
 
+/** Local YYYY-MM-DD for today. */
+export function getTodayIso(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+/** Local YYYY-MM-DD offset from today (default +3 days). */
+export function getDefaultDueDateIso(offsetDays = 3): string {
+  const dt = new Date();
+  dt.setDate(dt.getDate() + offsetDays);
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, "0");
+  const d = String(dt.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
 /** Parses Thai relative dates (e.g., วันนี้, พรุ่งนี้, วันศุกร์) into YYYY-MM-DD. */
 export function parseThaiRelativeDate(text: string): string | null {
   if (!text) return null;

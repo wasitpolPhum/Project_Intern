@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   BarChart3,
   Bell,
@@ -47,6 +47,46 @@ const PAGE_TITLES: Array<{ prefix: string; title: string; subtitle: string }> = 
   { prefix: "/reports", title: "รายงานผลการทำงาน", subtitle: "ภาพรวมความคืบหน้าและงานติดปัญหาของทุกทีม" },
   { prefix: "/settings", title: "ตั้งค่าองค์กร", subtitle: "จัดการสมาชิก บทบาท และสิทธิ์การใช้งาน" },
 ];
+
+function TeamRailItems({
+  pathname,
+  departments,
+}: {
+  pathname: string;
+  departments: Array<{ id: string; name: string; shortName: string; color: string }>;
+}) {
+  const searchParams = useSearchParams();
+  const activeGroupId = pathname.startsWith("/departments")
+    ? searchParams.get("group")
+    : null;
+
+  return (
+    <>
+      {departments.slice(0, 7).map((dept) => {
+        const label = (dept.shortName || dept.name).slice(0, 3).toUpperCase();
+        const active = activeGroupId === dept.id;
+        return (
+          <Link
+            key={dept.id}
+            href={`/departments?group=${dept.id}`}
+            title={dept.name}
+            className={`relative flex h-10 w-10 items-center justify-center rounded-xl text-[11px] font-bold text-white transition hover:scale-105 ${
+              active
+                ? "ring-2 ring-[#109B68] ring-offset-2 ring-offset-[#061224]"
+                : "opacity-90 hover:opacity-100 hover:ring-2 hover:ring-[#109B68]/70"
+            }`}
+            style={{ backgroundColor: dept.color || "#0B1C36" }}
+          >
+            {active && (
+              <span className="absolute -left-2.5 h-5 w-1 rounded-r-full bg-[#109B68]" />
+            )}
+            {label}
+          </Link>
+        );
+      })}
+    </>
+  );
+}
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() || "/dashboard";
@@ -421,20 +461,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
               <div className="my-0.5 h-px w-6 bg-white/10" />
 
-              {departments.slice(0, 7).map((dept) => {
-                const label = (dept.shortName || dept.name).slice(0, 3).toUpperCase();
-                return (
-                  <Link
-                    key={dept.id}
-                    href={`/departments?group=${dept.id}`}
-                    title={dept.name}
-                    className="flex h-10 w-10 items-center justify-center rounded-xl text-[11px] font-bold text-white/90 transition hover:scale-105 hover:ring-2 hover:ring-[#109B68]/70"
-                    style={{ backgroundColor: dept.color || "#1E3A8A" }}
-                  >
-                    {label}
-                  </Link>
-                );
-              })}
+              <Suspense fallback={null}>
+                <TeamRailItems pathname={pathname} departments={departments} />
+              </Suspense>
 
               <Link
                 href="/departments?create=1"

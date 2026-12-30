@@ -3,6 +3,7 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
 import { isSupabaseConfigured, supabase } from "@/lib/supabase";
 import {
+  deleteFromStorage,
   ensureUserProfile,
   fetchWorkspaceFromSupabase,
   inferWorkspaceFileType,
@@ -121,11 +122,33 @@ interface WorkspaceContextValue extends WorkspaceState {
     taskId: string,
     patch: { objective?: string; reviewerId?: string; blockedReason?: string }
   ) => void;
+  updateTaskDetails: (
+    taskId: string,
+    patch: {
+      title?: string;
+      description?: string;
+      dueDate?: string;
+      priority?: TaskPriority;
+      departmentId?: string;
+      projectName?: string;
+    }
+  ) => void;
+  deleteTask: (taskId: string) => void;
   toggleSubtask: (taskId: string, subtaskId: string) => void;
   addSubtask: (taskId: string, title: string) => void;
+  deleteSubtask: (taskId: string, subtaskId: string) => void;
   toggleMyDay: (taskId: string) => void;
   addTaskComment: (taskId: string, content: string) => void;
-  submitTaskWork: (taskId: string, fileName: string, notes: string) => void;
+  submitTaskWork: (
+    taskId: string,
+    fileName: string,
+    notes: string,
+    options?: {
+      storagePath?: string;
+      sizeLabel?: string;
+      fileType?: WorkspaceFile["fileType"];
+    }
+  ) => void;
   reviewTaskSubmission: (
     taskId: string,
     submissionId: string,
@@ -155,6 +178,7 @@ interface WorkspaceContextValue extends WorkspaceState {
   togglePinAnnouncement: (announcementId: string) => void;
   reactAnnouncement: (announcementId: string) => void;
   addAnnouncementComment: (announcementId: string, content: string) => void;
+  deleteAnnouncement: (announcementId: string) => void;
   uploadFile: (
     name: string,
     folder: WorkspaceFile["folder"],
@@ -164,7 +188,12 @@ interface WorkspaceContextValue extends WorkspaceState {
     taskId?: string,
     options?: { storagePath?: string; sizeLabel?: string }
   ) => void;
-  uploadFileVersion: (fileId: string, note: string) => void;
+  uploadFileVersion: (
+    fileId: string,
+    note: string,
+    options?: { storagePath?: string; sizeLabel?: string }
+  ) => void;
+  deleteFile: (fileId: string) => void;
   addCalendarEvent: (
     title: string,
     date: string,
@@ -180,8 +209,15 @@ interface WorkspaceContextValue extends WorkspaceState {
     body: string,
     meta?: { ownerId?: string; approverId?: string; reviewDate?: string }
   ) => void;
+  deleteKnowledgeDoc: (docId: string) => void;
   addProjectArchive: (input: Omit<ProjectArchive, "id">) => void;
   addDecisionLog: (input: Omit<DecisionLog, "id">) => void;
+  deleteDecisionLog: (decisionId: string) => void;
+  updateCurrentProfile: (patch: {
+    name: string;
+    title: string;
+    avatarColor: string;
+  }) => void;
   createHandover: (input: {
     departingMemberId: string;
     successorMemberId?: string;
@@ -373,6 +409,36 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "announcements" },
+        () => void refreshFromSupabase()
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "departments" },
+        () => void refreshFromSupabase()
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "files" },
+        () => void refreshFromSupabase()
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "task_comments" },
+        () => void refreshFromSupabase()
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "knowledge_documents" },
+        () => void refreshFromSupabase()
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "decision_logs" },
+        () => void refreshFromSupabase()
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "handovers" },
         () => void refreshFromSupabase()
       )
       .subscribe();
@@ -1080,6 +1146,57 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const updateTaskDetails = (
+    taskId: string,
+    patch: {
+      title?: string;
+      description?: string;
+      dueDate?: string;
+      priority?: TaskPriority;
+      departmentId?: string;
+      projectName?: string;
+    }
+  ) => {
+    setState((prev) => ({
+      ...prev,
+      tasks: prev.tasks.map((t) =>
+        t.id === taskId ? { ...t, ...patch } : t
+      ),
+    }));
+    const dbPatch: Record<string, unknown> = {};
+    if (patch.title !== undefined) dbPatch.title = patch.title.trim();
+    if (patch.description !== undefined) dbPatch.description = patch.description.trim();
+    if (patch.dueDate !== undefined) dbPatch.due_date = patch.dueDate;
+    if (patch.priority !== undefined) dbPatch.priority = patch.priority;
+    if (patch.departmentId !== undefined)
+      dbPatch.department_id = patch.departmentId || null;
+    if (patch.projectName !== undefined) dbPatch.project_name = patch.projectName;
+    if (Object.keys(dbPatch).length > 0) {
+      void syncUpdate("tasks", { id: taskId }, dbPatch);
+    }
+  };
+
+  const deleteTask = (taskId: string) => {
+    setState((prev) => ({
+      ...prev,
+      tasks: prev.tasks.filter((t) => t.id !== taskId),
+      calendarEvents: prev.calendarEvents.filter((e) => e.taskId !== taskId),
+    }));
+    void syncDelete("tasks", { id: taskId });
+  };
+
+  const deleteSubtask = (taskId: string, subtaskId: string) => {
+    setState((prev) => ({
+      ...prev,
+      tasks: prev.tasks.map((t) =>
+        t.id === taskId
+          ? { ...t, subtasks: t.subtasks.filter((s) => s.id !== subtaskId) }
+          : t
+      ),
+    }));
+    void syncDelete("task_subtasks", { id: subtaskId });
+  };
+
   const updateTaskStatus = (taskId: string, status: TaskStatus) => {
     const target = state.tasks.find((t) => t.id === taskId);
     if (!target || target.status === status) return;
@@ -1285,7 +1402,16 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     }));
   };
 
-  const submitTaskWork = (taskId: string, fileName: string, notes: string) => {
+  const submitTaskWork = (
+    taskId: string,
+    fileName: string,
+    notes: string,
+    options?: {
+      storagePath?: string;
+      sizeLabel?: string;
+      fileType?: WorkspaceFile["fileType"];
+    }
+  ) => {
     if (!fileName.trim()) return;
     const target = state.tasks.find((t) => t.id === taskId);
     if (!target) return;
@@ -1295,14 +1421,9 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     const logId = `log-${Date.now()}`;
     const submittedAt = nowLabel();
     const dept = state.departments.find((d) => d.id === target.departmentId);
-    const folder: WorkspaceFile["folder"] = "06. Projects";
-    const fileType = fileName.endsWith(".xlsx")
-      ? "xlsx"
-      : fileName.endsWith(".docx")
-      ? "docx"
-      : fileName.endsWith(".png")
-      ? "png"
-      : "pdf";
+    const folder = dept?.name || "ไฟล์ทั่วไป";
+    const resolvedSize = options?.sizeLabel || "1.0 MB";
+    const fileType = options?.fileType ?? inferWorkspaceFileType(fileName);
 
     void syncInsert("submissions", {
       id: subId,
@@ -1311,6 +1432,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       submitted_by_id: currentUser.id,
       submitted_at_label: submittedAt,
       file_name: fileName.trim(),
+      storage_path: options?.storagePath ?? null,
       notes: notes.trim() || `ส่งงานเวอร์ชัน ${nextVer}`,
       status: "Pending Review",
     });
@@ -1325,13 +1447,14 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       name: fileName.trim(),
       folder,
       file_type: fileType,
-      size_label: "1.0 MB",
-      department_id: target.departmentId,
+      size_label: resolvedSize,
+      department_id: target.departmentId || null,
       task_id: taskId,
       uploaded_by_id: currentUser.id,
       uploaded_at_label: submittedAt,
       current_version: nextVer,
-      description: `ไฟล์ส่งงานสำหรับ ${target.code} (${dept?.name ?? ""})`,
+      description: `ไฟล์ส่งงานสำหรับ ${target.code} (${dept?.name ?? "ทั่วไป"})`,
+      storage_path: options?.storagePath ?? null,
     });
     void syncInsert("file_versions", {
       id: `fv-${Date.now()}`,
@@ -1340,7 +1463,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       uploaded_by_id: currentUser.id,
       uploaded_at_label: submittedAt,
       note: notes.trim() || `ส่งงาน ${target.code} V${nextVer}`,
-      size_label: "1.0 MB",
+      size_label: resolvedSize,
     });
     void syncInsert("activity_logs", {
       id: logId,
@@ -1359,6 +1482,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         submittedById: currentUser.id,
         submittedAt,
         fileName: fileName.trim(),
+        storagePath: options?.storagePath,
         notes: notes.trim() || `ส่งงานเวอร์ชัน ${nextVer}`,
         status: "Pending Review" as const,
         revisionItems: [],
@@ -1368,22 +1492,23 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         name: fileName.trim(),
         folder,
         fileType,
-        size: "1.0 MB",
+        size: resolvedSize,
         departmentId: target.departmentId,
         taskId,
         uploadedById: currentUser.id,
         uploadedAt: submittedAt,
         currentVersion: nextVer,
+        storagePath: options?.storagePath,
         versions: [
           {
             version: nextVer,
             uploadedById: currentUser.id,
             uploadedAt: submittedAt,
             note: notes.trim() || `ส่งงาน ${target.code} V${nextVer}`,
-            size: "1.0 MB",
+            size: resolvedSize,
           },
         ],
-        description: `ไฟล์ส่งงานสำหรับ ${target.code} (${dept?.name ?? ""})`,
+        description: `ไฟล์ส่งงานสำหรับ ${target.code} (${dept?.name ?? "ทั่วไป"})`,
       };
       return {
         ...prev,
@@ -1851,6 +1976,14 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     }));
   };
 
+  const deleteAnnouncement = (announcementId: string) => {
+    setState((prev) => ({
+      ...prev,
+      announcements: prev.announcements.filter((a) => a.id !== announcementId),
+    }));
+    void syncDelete("announcements", { id: announcementId });
+  };
+
   const uploadFile = (
     name: string,
     folder: WorkspaceFile["folder"],
@@ -1905,7 +2038,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       folder: newFile.folder,
       file_type: newFile.fileType,
       size_label: newFile.size,
-      department_id: newFile.departmentId,
+      department_id: newFile.departmentId || null,
       task_id: newFile.taskId ?? null,
       uploaded_by_id: newFile.uploadedById,
       uploaded_at_label: newFile.uploadedAt,
@@ -1934,16 +2067,24 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     });
   };
 
-  const uploadFileVersion = (fileId: string, note: string) => {
+  const uploadFileVersion = (
+    fileId: string,
+    note: string,
+    options?: { storagePath?: string; sizeLabel?: string }
+  ) => {
     const target = state.files.find((f) => f.id === fileId);
     if (!target) return;
     const nextVer = target.currentVersion + 1;
     const ts = nowLabel();
-    void syncUpdate(
-      "files",
-      { id: fileId },
-      { current_version: nextVer, uploaded_by_id: currentUser.id, uploaded_at_label: ts }
-    );
+    const nextSize = options?.sizeLabel || target.size;
+    const nextStorage = options?.storagePath || target.storagePath;
+    void syncUpdate("files", { id: fileId }, {
+      current_version: nextVer,
+      uploaded_by_id: currentUser.id,
+      uploaded_at_label: ts,
+      size_label: nextSize,
+      ...(options?.storagePath ? { storage_path: options.storagePath } : {}),
+    });
     void syncInsert("file_versions", {
       id: `fv-${Date.now()}`,
       file_id: fileId,
@@ -1951,7 +2092,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       uploaded_by_id: currentUser.id,
       uploaded_at_label: ts,
       note: note.trim() || `อัปเดตเวอร์ชัน V${nextVer}`,
-      size_label: target.size,
+      size_label: nextSize,
     });
     setState((prev) => ({
       ...prev,
@@ -1962,19 +2103,33 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
           currentVersion: nextVer,
           uploadedById: currentUser.id,
           uploadedAt: ts,
+          size: nextSize,
+          storagePath: nextStorage,
           versions: [
             {
               version: nextVer,
               uploadedById: currentUser.id,
               uploadedAt: ts,
               note: note.trim() || `อัปเดตเวอร์ชัน V${nextVer}`,
-              size: f.size,
+              size: nextSize,
             },
             ...f.versions,
           ],
         };
       }),
     }));
+  };
+
+  const deleteFile = (fileId: string) => {
+    const target = state.files.find((f) => f.id === fileId);
+    setState((prev) => ({
+      ...prev,
+      files: prev.files.filter((f) => f.id !== fileId),
+    }));
+    void syncDelete("files", { id: fileId });
+    if (target?.storagePath) {
+      void deleteFromStorage(target.storagePath);
+    }
   };
 
   const addCalendarEvent = (
@@ -2003,7 +2158,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       event_date: ev.date,
       event_time: ev.time,
       event_type: ev.type,
-      department_id: ev.departmentId,
+      department_id: ev.departmentId || null,
     });
   };
 
@@ -2219,6 +2374,61 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     });
   };
 
+  const deleteKnowledgeDoc = (docId: string) => {
+    setState((prev) => ({
+      ...prev,
+      knowledgeDocs: prev.knowledgeDocs.filter((d) => d.id !== docId),
+    }));
+    void syncDelete("knowledge_documents", { id: docId });
+  };
+
+  const deleteDecisionLog = (decisionId: string) => {
+    setState((prev) => {
+      const nextDecisions = prev.decisionLogs.filter((d) => d.id !== decisionId);
+      saveLocalOrgHub({
+        decisionLogs: nextDecisions,
+        handovers: prev.handovers,
+        projectArchives: prev.projectArchives,
+      });
+      return { ...prev, decisionLogs: nextDecisions };
+    });
+    void syncDelete("decision_logs", { id: decisionId });
+  };
+
+  const updateCurrentProfile = (patch: {
+    name: string;
+    title: string;
+    avatarColor: string;
+  }) => {
+    const trimmedName = patch.name.trim() || currentUser.name;
+    const trimmedTitle = patch.title.trim() || currentUser.title;
+    const initials = trimmedName.replace(/\s+/g, "").slice(0, 2).toUpperCase() || currentUser.initials;
+    setState((prev) => ({
+      ...prev,
+      members: prev.members.map((m) =>
+        m.id === currentUser.id
+          ? {
+              ...m,
+              name: trimmedName,
+              title: trimmedTitle,
+              avatarColor: patch.avatarColor,
+              initials,
+            }
+          : m
+      ),
+    }));
+    void syncUpdate(
+      "profiles",
+      { id: currentUser.id },
+      {
+        name: trimmedName,
+        title: trimmedTitle,
+        avatar_color: patch.avatarColor,
+        initials,
+      }
+    );
+  };
+
   const markNotificationRead = (id: string) => {
     void syncUpdate("notifications", { id }, { read: true });
     setState((prev) => ({
@@ -2267,8 +2477,11 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         updateTaskStatus,
         updateTaskAssignees,
         updateTaskMeta,
+        updateTaskDetails,
+        deleteTask,
         toggleSubtask,
         addSubtask,
+        deleteSubtask,
         toggleMyDay,
         addTaskComment,
         submitTaskWork,
@@ -2284,15 +2497,20 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         togglePinAnnouncement,
         reactAnnouncement,
         addAnnouncementComment,
+        deleteAnnouncement,
         uploadFile,
         uploadFileVersion,
+        deleteFile,
         addCalendarEvent,
         addKnowledgeDoc,
+        deleteKnowledgeDoc,
         addProjectArchive,
         addDecisionLog,
+        deleteDecisionLog,
         createHandover,
         toggleHandoverChecklist,
         approveHandover,
+        updateCurrentProfile,
         markNotificationRead,
         markAllNotificationsRead,
       }}

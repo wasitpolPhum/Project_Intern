@@ -24,11 +24,11 @@ import {
 import { useWorkspace } from "@/context/WorkspaceContext";
 import {
   downloadFromStorage,
-  uploadBinaryToStorage,
+  uploadBinaryToStorageDetailed,
 } from "@/lib/supabaseService";
 import { CreateTaskModal } from "@/components/CreateTaskModal";
 import { TaskModal } from "@/components/TaskModal";
-import { parseThaiRelativeDate } from "@/lib/utils";
+import { getDefaultDueDateIso, parseThaiRelativeDate } from "@/lib/utils";
 import { ChatMessage } from "@/types/workspace";
 
 function ChatPageInner() {
@@ -141,7 +141,7 @@ function ChatPageInner() {
         </p>
         <Link
           href="/departments"
-          className="mt-5 inline-flex items-center gap-2 rounded-full bg-[#1E3A8A] px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-800"
+          className="mt-5 inline-flex items-center gap-2 rounded-full bg-[#109B68] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#0D875A]"
         >
           ไปที่กลุ่มงานและทีม
         </Link>
@@ -191,16 +191,19 @@ function ChatPageInner() {
     setSending(true);
     let attachment: ChatMessage["attachment"];
     if (attachFile) {
-      const uploaded = await uploadBinaryToStorage(
+      const uploaded = await uploadBinaryToStorageDetailed(
         attachFile,
         `chat/${targetChannelForSend.departmentId || targetChannelForSend.id}`
       );
+      if (!uploaded.ok) {
+        window.alert(uploaded.error);
+        setSending(false);
+        return;
+      }
       const lower = attachFile.name.toLowerCase();
       attachment = {
         name: attachFile.name,
-        size:
-          uploaded?.sizeLabel ??
-          `${Math.max(1, Math.round(attachFile.size / 1024))} KB`,
+        size: uploaded.sizeLabel,
         type:
           lower.endsWith(".xlsx") || lower.endsWith(".xls")
             ? "xls"
@@ -214,7 +217,7 @@ function ChatPageInner() {
               lower.endsWith(".webp")
             ? "img"
             : "pdf",
-        storagePath: uploaded?.storagePath,
+        storagePath: uploaded.storagePath,
       };
     }
 
@@ -305,7 +308,7 @@ function ChatPageInner() {
                         sm.attachment!.name
                       )
                     }
-                    className="rounded-lg bg-blue-50 p-1.5 text-[#1E3A8A] hover:bg-blue-100"
+                    className="rounded-lg bg-blue-50 p-1.5 text-[#0D875A] hover:bg-blue-100"
                   >
                     <Download className="h-3.5 w-3.5" />
                   </button>
@@ -360,7 +363,7 @@ function ChatPageInner() {
               value={channelSearch}
               onChange={(e) => setChannelSearch(e.target.value)}
               placeholder="ค้นหาห้องสนทนา..."
-              className="w-full rounded-full border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm outline-none focus:border-[#1E3A8A]"
+              className="w-full rounded-full border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm outline-none focus:border-[#109B68]"
             />
           </div>
         </div>
@@ -372,7 +375,7 @@ function ChatPageInner() {
             onClick={() => setActiveChannelId("all")}
             className={`flex w-full items-center justify-between gap-2 rounded-2xl px-3.5 py-2.5 text-left text-sm font-bold transition ${
               isAllMode
-                ? "bg-[#1E3A8A] text-white shadow-xs"
+                ? "bg-[#109B68] text-white shadow-xs"
                 : "border border-slate-200/80 bg-white text-slate-800 hover:bg-slate-100"
             }`}
           >
@@ -407,7 +410,7 @@ function ChatPageInner() {
                         onClick={() => setActiveChannelId(ch.id)}
                         className={`flex w-full items-center justify-between gap-2 rounded-2xl px-3 py-2.5 text-left transition ${
                           active
-                            ? "bg-[#1E3A8A] text-white shadow-xs"
+                            ? "bg-[#109B68] text-white shadow-xs"
                             : "text-slate-700 hover:bg-white"
                         }`}
                       >
@@ -478,7 +481,7 @@ function ChatPageInner() {
                 aria-label="ค้นหาข้อความ"
                 className={`flex h-9 w-9 items-center justify-center rounded-xl border transition ${
                   showMsgSearch
-                    ? "border-blue-200 bg-blue-50 text-[#1E3A8A]"
+                    ? "border-blue-200 bg-blue-50 text-[#0D875A]"
                     : "border-slate-200 text-slate-600 hover:bg-slate-50"
                 }`}
               >
@@ -503,7 +506,7 @@ function ChatPageInner() {
               onClick={() => setActiveChannelId("all")}
               className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold transition ${
                 isAllMode
-                  ? "bg-[#1E3A8A] text-white"
+                  ? "bg-[#109B68] text-white"
                   : "border border-slate-200 bg-slate-50 text-slate-600"
               }`}
             >
@@ -518,7 +521,7 @@ function ChatPageInner() {
                   onClick={() => setActiveChannelId(ch.id)}
                   className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold transition ${
                     active
-                      ? "bg-[#1E3A8A] text-white"
+                      ? "bg-[#109B68] text-white"
                       : "border border-slate-200 bg-slate-50 text-slate-600"
                   }`}
                 >
@@ -625,7 +628,7 @@ function ChatPageInner() {
                         <button
                           type="button"
                           onClick={() => setActiveChannelId(msgChannel.id)}
-                          className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600 hover:bg-blue-50 hover:text-[#1E3A8A]"
+                          className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600 hover:bg-blue-50 hover:text-[#0D875A]"
                         >
                           #{msgChannel.name}
                         </button>
@@ -652,7 +655,7 @@ function ChatPageInner() {
                     <div
                       className={`rounded-2xl px-4 py-2.5 text-left text-sm leading-relaxed shadow-xs ${
                         isMe
-                          ? "rounded-tr-sm bg-[#1E3A8A] text-white"
+                          ? "rounded-tr-sm bg-[#109B68] text-white"
                           : "rounded-tl-sm border border-slate-200/80 bg-slate-50 text-slate-800"
                       }`}
                     >
@@ -685,8 +688,8 @@ function ChatPageInner() {
                               }
                               className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${
                                 isMe
-                                  ? "bg-white text-[#1E3A8A] hover:bg-blue-50"
-                                  : "bg-blue-50 text-[#1E3A8A] hover:bg-blue-100"
+                                  ? "bg-white text-[#0D875A] hover:bg-blue-50"
+                                  : "bg-blue-50 text-[#0D875A] hover:bg-blue-100"
                               }`}
                             >
                               <Download className="inline h-3 w-3" /> เปิด
@@ -797,7 +800,7 @@ function ChatPageInner() {
             className="hidden"
           />
           {attachFile && (
-            <div className="mb-2 flex items-center justify-between rounded-xl bg-blue-50 px-3 py-1.5 text-xs text-[#1E3A8A]">
+            <div className="mb-2 flex items-center justify-between rounded-xl bg-blue-50 px-3 py-1.5 text-xs text-[#0D875A]">
               <span className="truncate font-semibold">
                 ไฟล์ที่แนบ: {attachFile.name} (
                 {Math.max(1, Math.round(attachFile.size / 1024))} KB)
@@ -829,12 +832,12 @@ function ChatPageInner() {
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               placeholder={`พิมพ์ข้อความใน #${targetChannelForSend?.name ?? "แชท"}...`}
-              className="min-w-0 flex-1 rounded-full border border-slate-200 bg-white px-4 py-2.5 text-base outline-none focus:border-[#1E3A8A] sm:text-sm"
+              className="min-w-0 flex-1 rounded-full border border-slate-200 bg-white px-4 py-2.5 text-base outline-none focus:border-[#109B68] sm:text-sm"
             />
             <button
               type="submit"
               disabled={sending}
-              className="flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-[#1E3A8A] px-4 text-xs font-bold text-white hover:bg-blue-800 disabled:opacity-60 sm:px-5"
+              className="flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-[#109B68] px-4 text-xs font-bold text-white hover:bg-[#0D875A] disabled:opacity-60 sm:px-5"
             >
               <Send className="h-3.5 w-3.5" />
               <span>{sending ? "..." : "ส่ง"}</span>
@@ -866,7 +869,7 @@ function ChatPageInner() {
         }
         initialDueDate={
           (taskFromMsg && parseThaiRelativeDate(taskFromMsg.content)) ||
-          "2026-12-25"
+          getDefaultDueDateIso(3)
         }
         sourceMessageId={taskFromMsg?.id}
         sourceChannelName={`#${

@@ -47,7 +47,7 @@ export default function MyTasksPage() {
         </div>
         <button
           onClick={() => setCreateOpen(true)}
-          className="flex items-center gap-2 self-start rounded-xl bg-[#1E3A8A] px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-blue-800"
+          className="flex items-center gap-2 self-start rounded-xl bg-[#109B68] px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-[#0D875A]"
         >
           <Plus className="h-4 w-4" />
           <span>สร้างงานใหม่</span>
@@ -87,7 +87,7 @@ export default function MyTasksPage() {
               onClick={() => setTab(item.id as typeof tab)}
               className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition ${
                 active
-                  ? "bg-[#1E3A8A] text-white"
+                  ? "bg-[#109B68] text-white"
                   : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
               }`}
             >
@@ -109,7 +109,7 @@ export default function MyTasksPage() {
           </p>
           <button
             onClick={() => setCreateOpen(true)}
-            className="mt-4 flex items-center gap-2 rounded-xl bg-[#1E3A8A] px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-800"
+            className="mt-4 flex items-center gap-2 rounded-xl bg-[#109B68] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#0D875A]"
           >
             <Plus className="h-4 w-4" />
             <span>สร้างงานแรก</span>
@@ -176,7 +176,7 @@ export default function MyTasksPage() {
                         {task.subtasks.filter((s) => s.done).length}/
                         {task.subtasks.length} รายการเสร็จแล้ว
                       </span>
-                      <span className="font-bold text-[#1E3A8A]">{progress}%</span>
+                      <span className="font-bold text-[#0D875A]">{progress}%</span>
                     </div>
                     <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
                       <div

@@ -57,6 +57,7 @@ export interface Submission {
   submittedById: string;
   submittedAt: string;
   fileName: string;
+  storagePath?: string;
   notes: string;
   status: "Pending Review" | "Approved" | "Revision Required";
   reviewerId?: string;
@@ -153,13 +154,7 @@ export interface FileVersion {
 export interface WorkspaceFile {
   id: string;
   name: string;
-  folder:
-    | "01. Organization"
-    | "02. Marketing"
-    | "03. Design"
-    | "04. Finance"
-    | "05. Operations"
-    | "06. Projects";
+  folder: string;
   fileType: "pdf" | "docx" | "xlsx" | "pptx" | "fig" | "png";
   size: string;
   departmentId: string;

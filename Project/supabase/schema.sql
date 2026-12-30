@@ -119,6 +119,7 @@ CREATE TABLE IF NOT EXISTS public.submissions (
   submitted_by_id TEXT NOT NULL REFERENCES public.profiles(id),
   submitted_at_label TEXT NOT NULL,
   file_name TEXT NOT NULL,
+  storage_path TEXT,
   notes TEXT NOT NULL DEFAULT '',
   status TEXT NOT NULL CHECK (status IN ('Pending Review', 'Approved', 'Revision Required')) DEFAULT 'Pending Review',
   reviewer_id TEXT REFERENCES public.profiles(id),

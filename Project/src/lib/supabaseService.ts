@@ -337,6 +337,7 @@ export async function fetchWorkspaceFromSupabase(): Promise<SupabaseHydrationPay
           submittedById: sub.submitted_by_id,
           submittedAt: sub.submitted_at_label,
           fileName: sub.file_name,
+          storagePath: sub.storage_path ?? undefined,
           notes: sub.notes ?? "",
           status: sub.status,
           reviewerId: sub.reviewer_id ?? undefined,
@@ -606,6 +607,57 @@ export function inferWorkspaceFileType(
   return "pdf";
 }
 
+export type StorageUploadResult =
+  | {
+      ok: true;
+      storagePath: string;
+      sizeLabel: string;
+      fileType: WorkspaceFile["fileType"];
+    }
+  | { ok: false; error: string };
+
+export async function uploadBinaryToStorageDetailed(
+  file: File,
+  folderPrefix = "groups"
+): Promise<StorageUploadResult> {
+  if (!supabase) {
+    return { ok: false, error: "ยังไม่ได้เชื่อมต่อ Supabase Storage" };
+  }
+  const { data: sessionData } = await supabase.auth.getSession();
+  if (!sessionData.session) {
+    return { ok: false, error: "กรุณาเข้าสู่ระบบใหม่ก่อนอัปโหลดไฟล์" };
+  }
+  const extMatch = file.name.match(/(\.[a-zA-Z0-9]{1,8})$/);
+  const ext = extMatch ? extMatch[1].toLowerCase() : "";
+  const base = file.name
+    .slice(0, ext ? -ext.length : undefined)
+    .replace(/[^a-zA-Z0-9_-]/g, "_")
+    .replace(/_+/g, "_")
+    .replace(/^_|_$/g, "")
+    .slice(0, 60);
+  const safeName = `${base || "file"}${ext}`;
+  const storagePath = `${folderPrefix}/${Date.now()}_${safeName}`;
+  const { error } = await supabase.storage
+    .from("workspace-files")
+    .upload(storagePath, file, {
+      upsert: true,
+      contentType: file.type || undefined,
+    });
+  if (error) {
+    console.error("[Supabase storage upload]", error.message);
+    return {
+      ok: false,
+      error: `อัปโหลดไฟล์ไม่สำเร็จ: ${error.message}`,
+    };
+  }
+  return {
+    ok: true,
+    storagePath,
+    sizeLabel: formatFileSize(file.size),
+    fileType: inferWorkspaceFileType(file.name),
+  };
+}
+
 export async function uploadBinaryToStorage(
   file: File,
   folderPrefix = "groups"
@@ -614,21 +666,23 @@ export async function uploadBinaryToStorage(
   sizeLabel: string;
   fileType: WorkspaceFile["fileType"];
 } | null> {
-  if (!supabase) return null;
-  const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_") || "file";
-  const storagePath = `${folderPrefix}/${Date.now()}_${safeName}`;
+  const res = await uploadBinaryToStorageDetailed(file, folderPrefix);
+  if (!res.ok) return null;
+  return {
+    storagePath: res.storagePath,
+    sizeLabel: res.sizeLabel,
+    fileType: res.fileType,
+  };
+}
+
+export async function deleteFromStorage(storagePath?: string): Promise<void> {
+  if (!supabase || !storagePath) return;
   const { error } = await supabase.storage
     .from("workspace-files")
-    .upload(storagePath, file, { upsert: true });
+    .remove([storagePath]);
   if (error) {
-    console.error("[Supabase storage upload]", error.message);
-    return null;
+    console.error("[Supabase storage delete]", error.message);
   }
-  return {
-    storagePath,
-    sizeLabel: formatFileSize(file.size),
-    fileType: inferWorkspaceFileType(file.name),
-  };
 }
 
 export async function downloadFromStorage(

@@ -105,7 +105,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
             }}
             className={`flex-1 rounded-xl py-2.5 text-sm font-semibold transition sm:text-base ${
               mode === "signin"
-                ? "bg-white text-[#1E3A8A] shadow-sm"
+                ? "bg-white text-[#0B1C36] shadow-sm"
                 : "text-slate-500 hover:text-slate-800"
             }`}
           >
@@ -119,7 +119,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
             }}
             className={`flex-1 rounded-xl py-2.5 text-sm font-semibold transition sm:text-base ${
               mode === "signup"
-                ? "bg-white text-[#1E3A8A] shadow-sm"
+                ? "bg-white text-[#0B1C36] shadow-sm"
                 : "text-slate-500 hover:text-slate-800"
             }`}
           >
@@ -162,7 +162,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
                     placeholder="ระบุชื่อของคุณ"
-                    className="w-full rounded-xl border border-slate-200 py-3 pl-10 pr-4 text-base text-slate-900 outline-none focus:border-[#1E3A8A] focus:ring-2 focus:ring-blue-100"
+                    className="w-full rounded-xl border border-slate-200 py-3 pl-10 pr-4 text-base text-slate-900 outline-none focus:border-[#109B68] focus:ring-2 focus:ring-emerald-100"
                   />
                 </div>
               </div>
@@ -175,7 +175,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder="เช่น นักศึกษา, Intern"
-                  className="w-full rounded-xl border border-slate-200 px-4 py-3 text-base text-slate-900 outline-none focus:border-[#1E3A8A]"
+                  className="w-full rounded-xl border border-slate-200 px-4 py-3 text-base text-slate-900 outline-none focus:border-[#109B68]"
                 />
               </div>
             </div>
@@ -193,7 +193,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="name@company.com"
-                className="w-full rounded-xl border border-slate-200 py-3 pl-10 pr-4 text-base text-slate-900 outline-none focus:border-[#1E3A8A] focus:ring-2 focus:ring-blue-100"
+                className="w-full rounded-xl border border-slate-200 py-3 pl-10 pr-4 text-base text-slate-900 outline-none focus:border-[#109B68] focus:ring-2 focus:ring-emerald-100"
               />
             </div>
           </div>
@@ -211,7 +211,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="อย่างน้อย 6 ตัวอักษร"
-                className="w-full rounded-xl border border-slate-200 py-3 pl-10 pr-4 text-base text-slate-900 outline-none focus:border-[#1E3A8A] focus:ring-2 focus:ring-blue-100"
+                className="w-full rounded-xl border border-slate-200 py-3 pl-10 pr-4 text-base text-slate-900 outline-none focus:border-[#109B68] focus:ring-2 focus:ring-emerald-100"
               />
             </div>
           </div>
@@ -219,7 +219,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
           <button
             type="submit"
             disabled={submitting}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#1E3A8A] py-3.5 text-base font-semibold text-white shadow-sm transition hover:bg-blue-800 disabled:opacity-60"
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#0B1C36] py-3.5 text-base font-semibold text-white shadow-sm transition hover:bg-[#13294B] disabled:opacity-60"
           >
             <span>
               {submitting
@@ -239,7 +239,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
           </div>
           <Link
             href="/"
-            className="inline-flex items-center gap-1.5 text-slate-500 transition hover:text-[#1E3A8A]"
+            className="inline-flex items-center gap-1.5 text-slate-500 transition hover:text-[#109B68]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             <span>กลับหน้าแนะนำ WORKSPACE</span>

@@ -199,7 +199,7 @@ export function GlobalSearchModal({
                 onClick={() => setCategory(c.id as SearchCategory)}
                 className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
                   category === c.id
-                    ? "bg-[#1E3A8A] text-white"
+                    ? "bg-[#109B68] text-white"
                     : "bg-white text-slate-600 hover:bg-slate-100"
                 }`}
               >

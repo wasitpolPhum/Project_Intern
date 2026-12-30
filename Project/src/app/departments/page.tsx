@@ -37,11 +37,12 @@ import {
 import { useWorkspace } from "@/context/WorkspaceContext";
 import {
   downloadFromStorage,
-  uploadBinaryToStorage,
+  uploadBinaryToStorageDetailed,
 } from "@/lib/supabaseService";
 import {
   calcTaskProgress,
   formatThaiShortDate,
+  getDefaultDueDateIso,
   getStatusStyle,
   parseThaiRelativeDate,
 } from "@/lib/utils";
@@ -462,20 +463,23 @@ function WorkGroupsPageInner() {
     let resolvedType = fileTypeInput;
 
     if (selectedRealFile) {
-      const uploaded = await uploadBinaryToStorage(
+      const uploaded = await uploadBinaryToStorageDetailed(
         selectedRealFile,
         `groups/${activeDept.id}`
       );
-      if (uploaded) {
-        storagePath = uploaded.storagePath;
-        sizeLabel = uploaded.sizeLabel;
-        resolvedType = uploaded.fileType;
+      if (!uploaded.ok) {
+        window.alert(uploaded.error);
+        setUploadingFile(false);
+        return;
       }
+      storagePath = uploaded.storagePath;
+      sizeLabel = uploaded.sizeLabel;
+      resolvedType = uploaded.fileType;
     }
 
     uploadFile(
       resolvedName,
-      "06. Projects",
+      activeDept.name,
       resolvedType,
       activeDept.id,
       fileDescInput.trim() || `ไฟล์ในกลุ่ม ${activeDept.name}`,
@@ -558,10 +562,15 @@ function WorkGroupsPageInner() {
 
     let attachment: ChatAttachment | undefined;
     if (chatFile) {
-      const uploaded = await uploadBinaryToStorage(
+      const uploaded = await uploadBinaryToStorageDetailed(
         chatFile,
         `chat/${activeDept.id}`
       );
+      if (!uploaded.ok) {
+        window.alert(uploaded.error);
+        setSendingChat(false);
+        return;
+      }
       const lower = chatFile.name.toLowerCase();
       const attType: ChatAttachment["type"] = lower.endsWith(".xlsx") ||
         lower.endsWith(".xls")
@@ -579,11 +588,9 @@ function WorkGroupsPageInner() {
 
       attachment = {
         name: chatFile.name,
-        size:
-          uploaded?.sizeLabel ??
-          `${Math.max(1, Math.round(chatFile.size / 1024))} KB`,
+        size: uploaded.sizeLabel,
         type: attType,
-        storagePath: uploaded?.storagePath,
+        storagePath: uploaded.storagePath,
       };
     }
 
@@ -629,7 +636,7 @@ function WorkGroupsPageInner() {
                     onClick={() => setFormCategory(cat)}
                     className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${
                       formCategory === cat
-                        ? "border-[#1E3A8A] bg-blue-50 text-[#1E3A8A]"
+                        ? "border-[#109B68] bg-blue-50 text-[#0D875A]"
                         : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-white"
                     }`}
                   >
@@ -650,7 +657,7 @@ function WorkGroupsPageInner() {
                   value={formName}
                   onChange={(e) => setFormName(e.target.value)}
                   placeholder="เช่น DX 210, ทีมการตลาด"
-                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-[#1E3A8A]"
+                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-[#109B68]"
                 />
               </div>
               <div>
@@ -662,7 +669,7 @@ function WorkGroupsPageInner() {
                   value={formShort}
                   onChange={(e) => setFormShort(e.target.value)}
                   placeholder="DX210"
-                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm uppercase outline-none focus:border-[#1E3A8A]"
+                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm uppercase outline-none focus:border-[#109B68]"
                 />
               </div>
             </div>
@@ -675,7 +682,7 @@ function WorkGroupsPageInner() {
                 value={formDesc}
                 onChange={(e) => setFormDesc(e.target.value)}
                 placeholder="รายละเอียดหรือเป้าหมายของกลุ่มนี้"
-                className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-[#1E3A8A]"
+                className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-[#109B68]"
               />
             </div>
 
@@ -694,7 +701,7 @@ function WorkGroupsPageInner() {
                         onClick={() => toggleFormMember(m.id)}
                         className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition ${
                           selected
-                            ? "border-[#1E3A8A] bg-blue-50 text-[#1E3A8A]"
+                            ? "border-[#109B68] bg-blue-50 text-[#0D875A]"
                             : "border-slate-200 bg-white text-slate-600"
                         }`}
                       >
@@ -735,7 +742,7 @@ function WorkGroupsPageInner() {
                 </button>
                 <button
                   type="submit"
-                  className="rounded-full bg-[#1E3A8A] px-5 py-2 text-xs font-semibold text-white hover:bg-blue-800"
+                  className="rounded-full bg-[#109B68] px-5 py-2 text-xs font-semibold text-white hover:bg-[#0D875A]"
                 >
                   {editingId ? "บันทึกการแก้ไข" : "สร้างกลุ่ม"}
                 </button>
@@ -754,7 +761,7 @@ function WorkGroupsPageInner() {
           >
             <div className="flex items-center justify-between">
               <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
-                <KeyRound className="h-4 w-4 text-[#1E3A8A]" />
+                <KeyRound className="h-4 w-4 text-[#0D875A]" />
                 <span>เข้าร่วมกลุ่มด้วยรหัสเชิญ</span>
               </h2>
               <button
@@ -774,7 +781,7 @@ function WorkGroupsPageInner() {
               value={joinCodeInput}
               onChange={(e) => setJoinCodeInput(e.target.value)}
               placeholder="กรอกรหัสเชิญ เช่น TEAM-A7K9P"
-              className="w-full rounded-xl border border-slate-200 px-4 py-2.5 font-mono text-sm uppercase outline-none focus:border-[#1E3A8A]"
+              className="w-full rounded-xl border border-slate-200 px-4 py-2.5 font-mono text-sm uppercase outline-none focus:border-[#109B68]"
             />
             {joinFeedback && (
               <p
@@ -796,7 +803,7 @@ function WorkGroupsPageInner() {
               <button
                 type="submit"
                 disabled={joining}
-                className="rounded-full bg-[#1E3A8A] px-5 py-2 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-60"
+                className="rounded-full bg-[#109B68] px-5 py-2 text-xs font-semibold text-white hover:bg-[#0D875A] disabled:opacity-60"
               >
                 {joining ? "กำลังตรวจสอบ..." : "เข้าร่วมกลุ่ม"}
               </button>
@@ -868,7 +875,7 @@ function WorkGroupsPageInner() {
                 value={fileNameInput}
                 onChange={(e) => setFileNameInput(e.target.value)}
                 placeholder="เช่น Project_Presentation_V1.pdf"
-                className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-[#1E3A8A]"
+                className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-[#109B68]"
               />
             </div>
 
@@ -899,7 +906,7 @@ function WorkGroupsPageInner() {
                 value={fileDescInput}
                 onChange={(e) => setFileDescInput(e.target.value)}
                 placeholder="โน้ตสั้นๆ เกี่ยวกับไฟล์นี้"
-                className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-[#1E3A8A]"
+                className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-[#109B68]"
               />
             </div>
 
@@ -917,7 +924,7 @@ function WorkGroupsPageInner() {
               <button
                 type="submit"
                 disabled={uploadingFile}
-                className="rounded-full bg-[#1E3A8A] px-5 py-2 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-60"
+                className="rounded-full bg-[#109B68] px-5 py-2 text-xs font-semibold text-white hover:bg-[#0D875A] disabled:opacity-60"
               >
                 {uploadingFile ? "กำลังอัปโหลด..." : "อัปโหลดไฟล์"}
               </button>
@@ -953,7 +960,7 @@ function WorkGroupsPageInner() {
             </button>
             <button
               onClick={openCreateForm}
-              className="inline-flex items-center gap-2 rounded-full bg-[#1E3A8A] px-6 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-blue-800"
+              className="inline-flex items-center gap-2 rounded-full bg-[#109B68] px-6 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-[#0D875A]"
             >
               <Plus className="h-4 w-4" />
               <span>สร้างกลุ่มแรก</span>
@@ -991,7 +998,7 @@ function WorkGroupsPageInner() {
             </button>
             <button
               onClick={openCreateForm}
-              className="inline-flex items-center gap-2 rounded-full bg-[#1E3A8A] px-5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-blue-800"
+              className="inline-flex items-center gap-2 rounded-full bg-[#109B68] px-5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-[#0D875A]"
             >
               <Plus className="h-4 w-4" />
               <span>สร้างกลุ่มใหม่</span>
@@ -1028,7 +1035,7 @@ function WorkGroupsPageInner() {
                       {initialLetter}
                     </span>
                     <div>
-                      <p className="text-base font-bold text-slate-900 group-hover:text-[#1E3A8A]">
+                      <p className="text-base font-bold text-slate-900 group-hover:text-[#0D875A]">
                         {d.name}
                       </p>
                       <p className="text-xs text-slate-500">
@@ -1057,7 +1064,7 @@ function WorkGroupsPageInner() {
                     <span>{countTasks} งาน</span>
                     <span>{countFiles} ไฟล์</span>
                   </div>
-                  <span className="inline-flex items-center gap-1 font-semibold text-[#1E3A8A]">
+                  <span className="inline-flex items-center gap-1 font-semibold text-[#0D875A]">
                     เปิดกลุ่ม <ArrowRight className="h-3.5 w-3.5" />
                   </span>
                 </div>
@@ -1122,7 +1129,7 @@ function WorkGroupsPageInner() {
               <button
                 type="button"
                 onClick={() => setShowMembersPanel((v) => !v)}
-                className="flex items-center gap-1.5 text-left text-xs text-slate-500 transition hover:text-[#1E3A8A]"
+                className="flex items-center gap-1.5 text-left text-xs text-slate-500 transition hover:text-[#0D875A]"
               >
                 <span>
                   {deptMembers.length} สมาชิก · {activeDept.category || "กลุ่มงาน"}
@@ -1151,7 +1158,7 @@ function WorkGroupsPageInner() {
                     onClick={() => setActiveTab(tab.id as typeof activeTab)}
                     className={`flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition sm:px-5 sm:text-sm ${
                       active
-                        ? "bg-[#1E3A8A] text-white shadow-sm"
+                        ? "bg-[#109B68] text-white shadow-sm"
                         : "text-slate-700 hover:text-slate-900"
                     }`}
                   >
@@ -1171,7 +1178,7 @@ function WorkGroupsPageInner() {
               title="ค้นหาในกลุ่มนี้"
               className={`flex h-9 w-9 items-center justify-center rounded-xl transition ${
                 showGroupSearch
-                  ? "bg-blue-50 text-[#1E3A8A]"
+                  ? "bg-blue-50 text-[#0D875A]"
                   : "text-slate-600 hover:bg-slate-100"
               }`}
             >
@@ -1184,7 +1191,7 @@ function WorkGroupsPageInner() {
               title="สมาชิกและรหัสเชิญเข้ากลุ่ม"
               className={`flex h-9 w-9 items-center justify-center rounded-xl transition ${
                 showMembersPanel
-                  ? "bg-blue-50 text-[#1E3A8A]"
+                  ? "bg-blue-50 text-[#0D875A]"
                   : "text-slate-600 hover:bg-slate-100"
               }`}
             >
@@ -1226,7 +1233,7 @@ function WorkGroupsPageInner() {
                   onClick={openCreateForm}
                   className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-50"
                 >
-                  <Plus className="h-3.5 w-3.5 text-[#1E3A8A]" />
+                  <Plus className="h-3.5 w-3.5 text-[#0D875A]" />
                   <span>สร้างกลุ่มใหม่</span>
                 </button>
                 <button
@@ -1296,13 +1303,13 @@ function WorkGroupsPageInner() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <code className="rounded-full border border-slate-200 bg-slate-50 px-3.5 py-1.5 font-mono text-xs font-bold text-[#1E3A8A]">
+              <code className="rounded-full border border-slate-200 bg-slate-50 px-3.5 py-1.5 font-mono text-xs font-bold text-[#0D875A]">
                 {joinCode}
               </code>
               <button
                 type="button"
                 onClick={() => void handleCopyCode(joinCode)}
-                className="inline-flex items-center gap-1.5 rounded-full bg-[#1E3A8A] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-800"
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#109B68] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#0D875A]"
               >
                 {copiedCode ? (
                   <>
@@ -1359,11 +1366,11 @@ function WorkGroupsPageInner() {
                   value={newRoleInput}
                   onChange={(e) => setNewRoleInput(e.target.value)}
                   placeholder="ชื่อตำแหน่งใหม่..."
-                  className="w-40 rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs outline-none focus:border-[#1E3A8A] sm:w-48"
+                  className="w-40 rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs outline-none focus:border-[#109B68] sm:w-48"
                 />
                 <button
                   type="submit"
-                  className="inline-flex items-center gap-1 rounded-full bg-[#1E3A8A] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-800"
+                  className="inline-flex items-center gap-1 rounded-full bg-[#109B68] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#0D875A]"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   <span>เพิ่มตำแหน่ง</span>
@@ -1453,7 +1460,7 @@ function WorkGroupsPageInner() {
                             )
                           }
                           aria-label={`ตำแหน่งของ ${m.name}`}
-                          className="rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 outline-none focus:border-[#1E3A8A]"
+                          className="rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 outline-none focus:border-[#109B68]"
                         >
                           {roleChoices.map((r) => (
                             <option key={r} value={r}>
@@ -1468,7 +1475,7 @@ function WorkGroupsPageInner() {
                             setDelegateAssigneeIds([m.id]);
                             setCreateTaskOpen(true);
                           }}
-                          className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-[#1E3A8A] transition hover:bg-[#1E3A8A] hover:text-white"
+                          className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-[#0D875A] transition hover:bg-[#109B68] hover:text-white"
                         >
                           <Plus className="h-3 w-3" />
                           <span>มอบหมายงาน</span>
@@ -1482,7 +1489,7 @@ function WorkGroupsPageInner() {
                       className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
                         inGroup
                           ? "border border-slate-200 bg-white text-slate-600 hover:border-rose-200 hover:text-rose-600"
-                          : "bg-[#1E3A8A] text-white hover:bg-blue-800"
+                          : "bg-[#109B68] text-white hover:bg-[#0D875A]"
                       }`}
                     >
                       {inGroup ? (
@@ -1517,7 +1524,7 @@ function WorkGroupsPageInner() {
                 onClick={() => setActiveDeptId(d.id)}
                 className={`flex shrink-0 items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
                   active
-                    ? "bg-[#1E3A8A] text-white shadow-xs"
+                    ? "bg-[#109B68] text-white shadow-xs"
                     : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
                 }`}
               >
@@ -1555,7 +1562,7 @@ function WorkGroupsPageInner() {
                       setDelegateAssigneeIds(undefined);
                       setCreateTaskOpen(true);
                     }}
-                    className="inline-flex items-center gap-1 rounded-full bg-[#1E3A8A] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-800"
+                    className="inline-flex items-center gap-1 rounded-full bg-[#109B68] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#0D875A]"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     <span>สร้างและมอบหมายงาน</span>
@@ -1588,7 +1595,7 @@ function WorkGroupsPageInner() {
                     setDelegateAssigneeIds(undefined);
                     setCreateTaskOpen(true);
                   }}
-                  className="mt-5 inline-flex items-center gap-2 rounded-full bg-[#1E3A8A] px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800"
+                  className="mt-5 inline-flex items-center gap-2 rounded-full bg-[#109B68] px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#0D875A]"
                 >
                   <Plus className="h-4 w-4" />
                   <span>สร้างงานใหม่</span>
@@ -1688,7 +1695,7 @@ function WorkGroupsPageInner() {
                                 cur === task.id ? null : task.id
                               );
                             }}
-                            className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-blue-300 hover:text-[#1E3A8A]"
+                            className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-blue-300 hover:text-[#0D875A]"
                           >
                             <UserPlus className="h-3.5 w-3.5" />
                             <span>มอบหมาย</span>
@@ -1701,7 +1708,7 @@ function WorkGroupsPageInner() {
                                 e.stopPropagation();
                                 updateTaskStatus(task.id, nextAct.next);
                               }}
-                              className="rounded-full bg-[#1E3A8A]/10 px-3 py-1.5 text-xs font-semibold text-[#1E3A8A] transition hover:bg-[#1E3A8A] hover:text-white"
+                              className="rounded-full bg-[#109B68]/10 px-3 py-1.5 text-xs font-semibold text-[#0D875A] transition hover:bg-[#109B68] hover:text-white"
                             >
                               {nextAct.label} →
                             </button>
@@ -1735,7 +1742,7 @@ function WorkGroupsPageInner() {
                                   }}
                                   className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition ${
                                     assigned
-                                      ? "border-[#1E3A8A] bg-[#1E3A8A] text-white"
+                                      ? "border-[#109B68] bg-[#109B68] text-white"
                                       : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
                                   }`}
                                 >
@@ -1807,7 +1814,7 @@ function WorkGroupsPageInner() {
                 <button
                   type="button"
                   onClick={() => setUploadOpen(true)}
-                  className="mt-5 inline-flex items-center gap-2 rounded-full border border-slate-300 bg-white px-5 py-2 text-sm font-semibold text-slate-700 shadow-xs transition hover:border-blue-400 hover:text-[#1E3A8A]"
+                  className="mt-5 inline-flex items-center gap-2 rounded-full border border-slate-300 bg-white px-5 py-2 text-sm font-semibold text-slate-700 shadow-xs transition hover:border-blue-400 hover:text-[#0D875A]"
                 >
                   <Upload className="h-4 w-4" />
                   <span>อัปโหลดไฟล์</span>
@@ -1843,7 +1850,7 @@ function WorkGroupsPageInner() {
                             void downloadFromStorage(f.storagePath!, f.name);
                           }}
                           title="ดาวน์โหลดไฟล์"
-                          className="rounded-full border border-slate-200 p-1.5 text-slate-600 hover:bg-blue-50 hover:text-[#1E3A8A]"
+                          className="rounded-full border border-slate-200 p-1.5 text-slate-600 hover:bg-blue-50 hover:text-[#0D875A]"
                         >
                           <Download className="h-3.5 w-3.5" />
                         </button>
@@ -1951,7 +1958,7 @@ function WorkGroupsPageInner() {
                       <div
                         className={`rounded-2xl px-4 py-2.5 text-left text-sm leading-relaxed shadow-xs ${
                           isMe
-                            ? "rounded-tr-sm bg-[#1E3A8A] text-white"
+                            ? "rounded-tr-sm bg-[#109B68] text-white"
                             : "rounded-tl-sm border border-slate-200/80 bg-slate-50 text-slate-800"
                         }`}
                       >
@@ -1984,8 +1991,8 @@ function WorkGroupsPageInner() {
                                 }
                                 className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition ${
                                   isMe
-                                    ? "bg-white text-[#1E3A8A] hover:bg-blue-50"
-                                    : "bg-blue-50 text-[#1E3A8A] hover:bg-[#1E3A8A] hover:text-white"
+                                    ? "bg-white text-[#0D875A] hover:bg-blue-50"
+                                    : "bg-blue-50 text-[#0D875A] hover:bg-[#109B68] hover:text-white"
                                 }`}
                               >
                                 <Download className="h-3 w-3" />
@@ -2014,7 +2021,7 @@ function WorkGroupsPageInner() {
             />
             {chatFile && (
               <div className="mb-2 flex items-center justify-between rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs">
-                <span className="flex items-center gap-2 font-semibold text-[#1E3A8A]">
+                <span className="flex items-center gap-2 font-semibold text-[#0D875A]">
                   <Paperclip className="h-3.5 w-3.5" />
                   <span>
                     เตรียมส่งไฟล์: {chatFile.name} (
@@ -2039,7 +2046,7 @@ function WorkGroupsPageInner() {
                 type="button"
                 onClick={() => chatFileInputRef.current?.click()}
                 title="เลือกไฟล์จากเครื่องเพื่อส่งในแชท"
-                className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-600 hover:border-blue-300 hover:text-[#1E3A8A]"
+                className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-600 hover:border-blue-300 hover:text-[#0D875A]"
               >
                 <Paperclip className="h-4 w-4" />
                 <span className="hidden sm:inline">เพิ่มไฟล์</span>
@@ -2048,12 +2055,12 @@ function WorkGroupsPageInner() {
                 value={chatDraft}
                 onChange={(e) => setChatDraft(e.target.value)}
                 placeholder={`พิมพ์ข้อความคุยกับทุกคนในกลุ่ม ${activeDept.name}...`}
-                className="flex-1 rounded-full border border-slate-200 bg-white px-4 py-2.5 text-sm outline-none focus:border-[#1E3A8A]"
+                className="flex-1 rounded-full border border-slate-200 bg-white px-4 py-2.5 text-sm outline-none focus:border-[#109B68]"
               />
               <button
                 type="submit"
                 disabled={sendingChat}
-                className="inline-flex items-center gap-1.5 rounded-full bg-[#1E3A8A] px-5 py-2.5 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#109B68] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#0D875A] disabled:opacity-60"
               >
                 <Send className="h-3.5 w-3.5" />
                 <span>{sendingChat ? "กำลังส่ง..." : "ส่ง"}</span>
@@ -2080,7 +2087,7 @@ function WorkGroupsPageInner() {
             <button
               type="button"
               onClick={() => setUploadOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-full bg-[#1E3A8A] px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800"
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#109B68] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0D875A]"
             >
               <Upload className="h-3.5 w-3.5" />
               <span>อัปโหลดไฟล์ใหม่</span>
@@ -2099,7 +2106,7 @@ function WorkGroupsPageInner() {
               <button
                 type="button"
                 onClick={() => setUploadOpen(true)}
-                className="mt-5 inline-flex items-center gap-2 rounded-full border border-slate-300 bg-white px-5 py-2 text-sm font-semibold text-slate-700 hover:border-blue-400 hover:text-[#1E3A8A]"
+                className="mt-5 inline-flex items-center gap-2 rounded-full border border-slate-300 bg-white px-5 py-2 text-sm font-semibold text-slate-700 hover:border-blue-400 hover:text-[#0D875A]"
               >
                 <Upload className="h-4 w-4" />
                 <span>อัปโหลดไฟล์</span>
@@ -2135,7 +2142,7 @@ function WorkGroupsPageInner() {
                           onClick={() =>
                             void downloadFromStorage(f.storagePath!, f.name)
                           }
-                          className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3.5 py-1.5 text-xs font-semibold text-[#1E3A8A] hover:bg-[#1E3A8A] hover:text-white"
+                          className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3.5 py-1.5 text-xs font-semibold text-[#0D875A] hover:bg-[#109B68] hover:text-white"
                         >
                           <Download className="h-3.5 w-3.5" />
                           <span>ดาวน์โหลด</span>
@@ -2149,7 +2156,7 @@ function WorkGroupsPageInner() {
                             `อัปเดตเวอร์ชันใหม่ V${f.currentVersion + 1}`
                           )
                         }
-                        className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-blue-50 hover:text-[#1E3A8A]"
+                        className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-blue-50 hover:text-[#0D875A]"
                       >
                         <History className="h-3.5 w-3.5" />
                         <span>อัปเดตเป็น V{f.currentVersion + 1}</span>
@@ -2188,7 +2195,7 @@ function WorkGroupsPageInner() {
         initialDepartmentId={activeDept.id}
         initialDueDate={
           (taskFromMsg && parseThaiRelativeDate(taskFromMsg.content)) ||
-          "2026-12-25"
+          getDefaultDueDateIso(3)
         }
         sourceMessageId={taskFromMsg?.id}
         sourceChannelName={`#${activeDept.name}`}

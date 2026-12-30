@@ -417,7 +417,7 @@ export default function AIAssistantPage() {
   return (
     <div className="mx-auto flex h-[calc(100dvh-10.2rem)] max-w-5xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-card sm:rounded-3xl md:h-[calc(100dvh-7.5rem)]">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-gradient-to-r from-[#1E3A8A] to-[#2563EB] px-5 py-4 text-white sm:px-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-gradient-to-r from-[#0B1C36] to-[#0D875A] px-5 py-4 text-white sm:px-6">
         <div className="flex items-center gap-3">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-white/15">
             <Sparkles className="h-5 w-5" />
@@ -510,11 +510,11 @@ export default function AIAssistantPage() {
               value={keyInput}
               onChange={(e) => setKeyInput(e.target.value)}
               placeholder="วาง Gemini API Key (เช่น AIzaSy...)"
-              className="min-w-[220px] flex-1 rounded-full border border-slate-200 bg-white px-4 py-2 font-mono text-xs text-slate-900 outline-none focus:border-[#1E3A8A]"
+              className="min-w-[220px] flex-1 rounded-full border border-slate-200 bg-white px-4 py-2 font-mono text-xs text-slate-900 outline-none focus:border-[#109B68]"
             />
             <button
               type="submit"
-              className="rounded-full bg-[#1E3A8A] px-5 py-2 text-xs font-semibold text-white hover:bg-blue-800"
+              className="rounded-full bg-[#109B68] px-5 py-2 text-xs font-semibold text-white hover:bg-[#0D875A]"
             >
               บันทึก Key
             </button>
@@ -553,7 +553,7 @@ export default function AIAssistantPage() {
             <div
               className={`max-w-[85%] space-y-3 rounded-2xl px-4 py-3 text-sm leading-relaxed sm:max-w-[78%] ${
                 m.role === "user"
-                  ? "rounded-tr-sm bg-[#1E3A8A] text-white"
+                  ? "rounded-tr-sm bg-[#109B68] text-white"
                   : "rounded-tl-sm border border-slate-200 bg-slate-50 text-slate-800"
               }`}
             >
@@ -595,7 +595,7 @@ export default function AIAssistantPage() {
                       onClick={() =>
                         confirmProposedTask(m.id, m.proposedTask!)
                       }
-                      className="mt-3 rounded-full bg-[#1E3A8A] px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800"
+                      className="mt-3 rounded-full bg-[#109B68] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0D875A]"
                     >
                       ยืนยันสร้างงานนี้ในระบบ
                     </button>
@@ -631,7 +631,7 @@ export default function AIAssistantPage() {
         {sending && (
           <div className="flex justify-start">
             <div className="flex items-center gap-2 rounded-2xl rounded-tl-sm border border-slate-200 bg-slate-50 px-4 py-3 text-xs font-semibold text-slate-600">
-              <Loader2 className="h-4 w-4 animate-spin text-[#1E3A8A]" />
+              <Loader2 className="h-4 w-4 animate-spin text-[#0D875A]" />
               <span>Gemini กำลังวิเคราะห์ข้อมูลใน WORKSPACE...</span>
             </div>
           </div>
@@ -651,12 +651,12 @@ export default function AIAssistantPage() {
           onChange={(e) => setInput(e.target.value)}
           disabled={sending}
           placeholder="ถาม Gemini ได้เลย เช่น สรุปงานค้าง, ช่วยคิดแผนทำสไลด์, หรือสั่งสร้าง Checklist..."
-          className="flex-1 rounded-full border border-slate-200 bg-white px-4 py-2.5 text-sm outline-none focus:border-[#1E3A8A] disabled:opacity-60"
+          className="flex-1 rounded-full border border-slate-200 bg-white px-4 py-2.5 text-sm outline-none focus:border-[#109B68] disabled:opacity-60"
         />
         <button
           type="submit"
           disabled={sending}
-          className="inline-flex items-center gap-1.5 rounded-full bg-[#1E3A8A] px-5 py-2.5 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-60 sm:text-sm"
+          className="inline-flex items-center gap-1.5 rounded-full bg-[#109B68] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#0D875A] disabled:opacity-60 sm:text-sm"
         >
           <Send className="h-3.5 w-3.5" />
           <span>{sending ? "กำลังคิด..." : "ส่ง"}</span>

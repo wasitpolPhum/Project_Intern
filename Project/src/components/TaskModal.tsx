@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import Link from "next/link";
 import {
   AlertCircle,
@@ -9,6 +9,8 @@ import {
   CheckCircle2,
   CheckSquare,
   Clock,
+  Download,
+  Edit3,
   FileText,
   History,
   MessageSquare,
@@ -16,17 +18,23 @@ import {
   Send,
   ShieldCheck,
   Square,
+  Trash2,
   Upload,
   X,
 } from "lucide-react";
 import { useWorkspace } from "@/context/WorkspaceContext";
+import {
+  downloadFromStorage,
+  formatFileSize,
+  uploadBinaryToStorageDetailed,
+} from "@/lib/supabaseService";
 import {
   calcTaskProgress,
   formatThaiShortDate,
   getPriorityStyle,
   getStatusStyle,
 } from "@/lib/utils";
-import { TaskStatus } from "@/types/workspace";
+import { TaskPriority, TaskStatus } from "@/types/workspace";
 
 interface TaskModalProps {
   taskId: string | null;
@@ -53,8 +61,11 @@ export function TaskModal({ taskId, onClose }: TaskModalProps) {
     updateTaskStatus,
     updateTaskAssignees,
     updateTaskMeta,
+    updateTaskDetails,
+    deleteTask,
     toggleSubtask,
     addSubtask,
+    deleteSubtask,
     addTaskComment,
     submitTaskWork,
     reviewTaskSubmission,
@@ -66,10 +77,21 @@ export function TaskModal({ taskId, onClose }: TaskModalProps) {
   >("overview");
   const [newSubtaskTitle, setNewSubtaskTitle] = useState("");
   const [commentText, setCommentText] = useState("");
+  const [submitFile, setSubmitFile] = useState<File | null>(null);
   const [submitFileName, setSubmitFileName] = useState("");
   const [submitNotes, setSubmitNotes] = useState("");
+  const [submittingWork, setSubmittingWork] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const submitFileInputRef = useRef<HTMLInputElement | null>(null);
   const [reviewComment, setReviewComment] = useState("");
   const [revisionItemsInput, setRevisionItemsInput] = useState("");
+
+  // Inline Edit Task state
+  const [editingTask, setEditingTask] = useState(false);
+  const [editTitle, setEditTitle] = useState("");
+  const [editDesc, setEditDesc] = useState("");
+  const [editDueDate, setEditDueDate] = useState("");
+  const [editPriority, setEditPriority] = useState<TaskPriority>("Medium");
 
   if (!taskId) return null;
   const task = tasks.find((t) => t.id === taskId);
@@ -87,7 +109,34 @@ export function TaskModal({ taskId, onClose }: TaskModalProps) {
     currentUser.role === "Admin" ||
     currentUser.role === "Department Head" ||
     currentUser.role === "Manager" ||
+    currentUser.id === task.createdById ||
+    currentUser.id === task.reviewerId;
+
+  const canEditOrDelete =
+    currentUser.role === "Admin" ||
+    currentUser.role === "Department Head" ||
+    currentUser.role === "Manager" ||
     currentUser.id === task.createdById;
+
+  const startEditTask = () => {
+    setEditTitle(task.title);
+    setEditDesc(task.description);
+    setEditDueDate(task.dueDate);
+    setEditPriority(task.priority);
+    setEditingTask(true);
+  };
+
+  const saveEditTask = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editTitle.trim()) return;
+    updateTaskDetails(task.id, {
+      title: editTitle.trim(),
+      description: editDesc.trim(),
+      dueDate: editDueDate,
+      priority: editPriority,
+    });
+    setEditingTask(false);
+  };
 
   const handleAddSubtask = (e: React.FormEvent) => {
     e.preventDefault();
@@ -103,14 +152,43 @@ export function TaskModal({ taskId, onClose }: TaskModalProps) {
     setCommentText("");
   };
 
-  const handleSubmitWork = (e: React.FormEvent) => {
+  const handleSubmitWork = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSubmitError(null);
     const defaultName =
       submitFileName.trim() ||
+      submitFile?.name ||
       `${task.code}_Deliverable_V${task.submissions.length + 1}.pdf`;
-    submitTaskWork(task.id, defaultName, submitNotes);
+
+    setSubmittingWork(true);
+    let storagePath: string | undefined;
+    let sizeLabel: string | undefined;
+    let fileType: "pdf" | "docx" | "xlsx" | "pptx" | "fig" | "png" | undefined;
+
+    if (submitFile) {
+      const res = await uploadBinaryToStorageDetailed(
+        submitFile,
+        `submissions/${task.id}`
+      );
+      if (!res.ok) {
+        setSubmitError(res.error);
+        setSubmittingWork(false);
+        return;
+      }
+      storagePath = res.storagePath;
+      sizeLabel = res.sizeLabel;
+      fileType = res.fileType;
+    }
+
+    submitTaskWork(task.id, defaultName, submitNotes, {
+      storagePath,
+      sizeLabel,
+      fileType,
+    });
+    setSubmitFile(null);
     setSubmitFileName("");
     setSubmitNotes("");
+    setSubmittingWork(false);
   };
 
   return (
@@ -152,13 +230,97 @@ export function TaskModal({ taskId, onClose }: TaskModalProps) {
               โครงการ: {task.projectName} · สั่งงานโดย {creator?.name ?? "Unknown"}
             </p>
           </div>
-          <button
-            onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-          >
-            <X className="h-5 w-5" />
-          </button>
+          <div className="flex shrink-0 items-center gap-1">
+            {canEditOrDelete && (
+              <>
+                <button
+                  type="button"
+                  onClick={startEditTask}
+                  title="แก้ไขรายละเอียดงาน"
+                  className="rounded-lg p-1.5 text-slate-400 transition hover:bg-emerald-50 hover:text-[#109B68]"
+                >
+                  <Edit3 className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (window.confirm(`ต้องการลบงาน "${task.title}" ใช่หรือไม่?`)) {
+                      deleteTask(task.id);
+                      onClose();
+                    }
+                  }}
+                  title="ลบงานนี้"
+                  className="rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </>
+            )}
+            <button
+              onClick={onClose}
+              className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
         </div>
+
+        {editingTask && (
+          <form
+            onSubmit={saveEditTask}
+            className="space-y-3 border-b border-emerald-200 bg-emerald-50/40 px-6 py-4"
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-[#0D875A]">
+                แก้ไขข้อมูลงาน
+              </span>
+              <button
+                type="button"
+                onClick={() => setEditingTask(false)}
+                className="text-xs font-semibold text-slate-500 hover:text-slate-800"
+              >
+                ยกเลิก
+              </button>
+            </div>
+            <input
+              required
+              value={editTitle}
+              onChange={(e) => setEditTitle(e.target.value)}
+              placeholder="ชื่องาน"
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold outline-none focus:border-[#109B68]"
+            />
+            <textarea
+              rows={2}
+              value={editDesc}
+              onChange={(e) => setEditDesc(e.target.value)}
+              placeholder="รายละเอียดงาน"
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs outline-none focus:border-[#109B68]"
+            />
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+              <input
+                type="date"
+                value={editDueDate}
+                onChange={(e) => setEditDueDate(e.target.value)}
+                className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
+              />
+              <select
+                value={editPriority}
+                onChange={(e) => setEditPriority(e.target.value as TaskPriority)}
+                className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold"
+              >
+                <option value="High">ด่วนมาก (High)</option>
+                <option value="Medium">ปานกลาง (Medium)</option>
+                <option value="Low">ทั่วไป (Low)</option>
+              </select>
+              <button
+                type="submit"
+                className="col-span-2 rounded-xl bg-[#109B68] px-4 py-2 text-xs font-bold text-white hover:bg-[#0D875A] sm:col-span-1"
+              >
+                บันทึกการแก้ไข
+              </button>
+            </div>
+          </form>
+        )}
 
         {/* Status + Progress Bar */}
         <div className="grid grid-cols-1 gap-4 border-b border-slate-100 bg-slate-50/70 px-6 py-3.5 sm:grid-cols-2">
@@ -197,13 +359,11 @@ export function TaskModal({ taskId, onClose }: TaskModalProps) {
               <span className="font-semibold text-slate-600">
                 ความคืบหน้า ({doneCount}/{task.subtasks.length} Checklist)
               </span>
-              <span className="font-bold text-[#1E3A8A]">{progress}%</span>
+              <span className="font-bold text-[#109B68]">{progress}%</span>
             </div>
             <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200">
               <div
-                className={`h-full rounded-full transition-all duration-300 ${
-                  progress === 100 ? "bg-emerald-500" : "bg-blue-600"
-                }`}
+                className="h-full rounded-full bg-[#109B68] transition-all duration-300"
                 style={{ width: `${progress}%` }}
               />
             </div>
@@ -239,7 +399,7 @@ export function TaskModal({ taskId, onClose }: TaskModalProps) {
                 onClick={() => setActiveTab(tab.id as typeof activeTab)}
                 className={`flex items-center gap-1.5 border-b-2 px-3 py-3 text-xs font-semibold transition ${
                   active
-                    ? "border-[#1E3A8A] text-[#1E3A8A]"
+                    ? "border-[#109B68] text-[#109B68]"
                     : "border-transparent text-slate-500 hover:text-slate-800"
                 }`}
               >
@@ -350,7 +510,7 @@ export function TaskModal({ taskId, onClose }: TaskModalProps) {
                         }}
                         className={`flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs transition ${
                           assigned
-                            ? "border-[#1E3A8A] bg-blue-50 text-[#1E3A8A]"
+                            ? "border-[#109B68] bg-emerald-50 text-[#0D875A]"
                             : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
                         }`}
                       >
@@ -383,23 +543,35 @@ export function TaskModal({ taskId, onClose }: TaskModalProps) {
                 </div>
                 <div className="space-y-2">
                   {task.subtasks.map((st) => (
-                    <button
+                    <div
                       key={st.id}
-                      type="button"
-                      onClick={() => toggleSubtask(task.id, st.id)}
-                      className={`flex w-full items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left text-sm transition ${
+                      className={`group flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-sm transition ${
                         st.done
-                          ? "border-emerald-200 bg-emerald-50/50 text-slate-500 line-through"
-                          : "border-slate-200 bg-white text-slate-800 hover:border-blue-300"
+                          ? "border-emerald-200 bg-emerald-50/50 text-slate-500"
+                          : "border-slate-200 bg-white text-slate-800 hover:border-emerald-300"
                       }`}
                     >
-                      {st.done ? (
-                        <CheckSquare className="h-4 w-4 shrink-0 text-emerald-600" />
-                      ) : (
-                        <Square className="h-4 w-4 shrink-0 text-slate-400" />
-                      )}
-                      <span>{st.title}</span>
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => toggleSubtask(task.id, st.id)}
+                        className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                      >
+                        {st.done ? (
+                          <CheckSquare className="h-4 w-4 shrink-0 text-[#109B68]" />
+                        ) : (
+                          <Square className="h-4 w-4 shrink-0 text-slate-400" />
+                        )}
+                        <span className={st.done ? "line-through" : ""}>{st.title}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => deleteSubtask(task.id, st.id)}
+                        title="ลบรายการนี้"
+                        className="rounded-lg p-1 text-slate-300 opacity-70 transition hover:bg-rose-50 hover:text-rose-600 group-hover:opacity-100"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   ))}
                 </div>
                 <form onSubmit={handleAddSubtask} className="mt-3 flex gap-2">
@@ -425,37 +597,69 @@ export function TaskModal({ taskId, onClose }: TaskModalProps) {
             <div className="space-y-6">
               {/* Submit Form */}
               <form
-                onSubmit={handleSubmitWork}
-                className="rounded-2xl border border-blue-100 bg-blue-50/50 p-4"
+                onSubmit={(e) => void handleSubmitWork(e)}
+                className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4"
               >
                 <h3 className="mb-1 flex items-center gap-2 text-sm font-bold text-slate-900">
-                  <Upload className="h-4 w-4 text-blue-600" />
+                  <Upload className="h-4 w-4 text-[#109B68]" />
                   ส่งผลงานเวอร์ชันใหม่ (Version {task.submissions.length + 1})
                 </h3>
                 <p className="mb-3 text-xs text-slate-600">
-                  ไฟล์จะถูกบันทึกใน Central File Library และแจ้งเตือนผู้ตรวจสอบอัตโนมัติ
+                  เลือกไฟล์จริงจากเครื่องเพื่ออัปโหลดเข้า Supabase Storage และบันทึกในคลังไฟล์อัตโนมัติ
                 </p>
+                {submitError && (
+                  <div className="mb-2.5 flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
+                    <AlertCircle className="h-4 w-4 shrink-0" />
+                    <span>{submitError}</span>
+                  </div>
+                )}
                 <div className="space-y-2.5">
+                  <input
+                    ref={submitFileInputRef}
+                    type="file"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0] ?? null;
+                      setSubmitError(null);
+                      setSubmitFile(f);
+                      if (f && !submitFileName.trim()) setSubmitFileName(f.name);
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => submitFileInputRef.current?.click()}
+                    className="flex w-full items-center justify-between rounded-xl border border-dashed border-emerald-300 bg-white px-3.5 py-2.5 text-xs text-slate-700 transition hover:border-[#109B68]"
+                  >
+                    <span className="truncate font-semibold">
+                      {submitFile
+                        ? `${submitFile.name} (${formatFileSize(submitFile.size)})`
+                        : "คลิกเลือกไฟล์ผลงานจากเครื่อง (PDF, รูปภาพ, Word, Excel, ZIP...)"}
+                    </span>
+                    <Upload className="h-4 w-4 shrink-0 text-[#109B68]" />
+                  </button>
                   <input
                     value={submitFileName}
                     onChange={(e) => setSubmitFileName(e.target.value)}
-                    placeholder={`ชื่อไฟล์ เช่น ${task.code}_Poster_Final_V${
+                    placeholder={`ชื่อไฟล์ (เติมอัตโนมัติเมื่อเลือกไฟล์ เช่น ${task.code}_Final_V${
                       task.submissions.length + 1
-                    }.pdf`}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs outline-none focus:border-blue-600"
+                    }.pdf)`}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs outline-none focus:border-[#109B68]"
                   />
                   <textarea
                     rows={2}
                     value={submitNotes}
                     onChange={(e) => setSubmitNotes(e.target.value)}
                     placeholder="สรุปสิ่งที่แก้ไขหรือรายละเอียดเพิ่มเติม..."
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs outline-none focus:border-blue-600"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs outline-none focus:border-[#109B68]"
                   />
                   <button
                     type="submit"
-                    className="rounded-xl bg-[#1E3A8A] px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800"
+                    disabled={submittingWork}
+                    className="rounded-xl bg-[#109B68] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0D875A] disabled:opacity-60"
                   >
-                    ส่งงานเพื่อตรวจสอบ (Submit V{task.submissions.length + 1})
+                    {submittingWork
+                      ? "กำลังอัปโหลดไฟล์ส่งงาน..."
+                      : `ส่งงานเพื่อตรวจสอบ (Submit V${task.submissions.length + 1})`}
                   </button>
                 </div>
               </form>
@@ -488,9 +692,21 @@ export function TaskModal({ taskId, onClose }: TaskModalProps) {
                               Version {sub.version}
                             </span>
                             <span className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
-                              <FileText className="h-4 w-4 text-blue-600" />
+                              <FileText className="h-4 w-4 text-[#109B68]" />
                               {sub.fileName}
                             </span>
+                            {sub.storagePath && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void downloadFromStorage(sub.storagePath!, sub.fileName)
+                                }
+                                className="inline-flex items-center gap-1 rounded-lg bg-[#0B1C36] px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-[#109B68]"
+                              >
+                                <Download className="h-3 w-3" />
+                                ดาวน์โหลด
+                              </button>
+                            )}
                           </div>
                           <span
                             className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
@@ -676,7 +892,7 @@ export function TaskModal({ taskId, onClose }: TaskModalProps) {
                           <p
                             className={`rounded-2xl px-3.5 py-2 text-xs leading-relaxed ${
                               isMe
-                                ? "rounded-tr-sm bg-[#1E3A8A] text-white"
+                                ? "rounded-tr-sm bg-[#109B68] text-white"
                                 : "rounded-tl-sm border border-slate-100 bg-slate-50/90 text-slate-700"
                             }`}
                           >
@@ -698,7 +914,7 @@ export function TaskModal({ taskId, onClose }: TaskModalProps) {
                 />
                 <button
                   type="submit"
-                  className="flex items-center gap-1.5 rounded-xl bg-[#1E3A8A] px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800"
+                  className="flex items-center gap-1.5 rounded-xl bg-[#109B68] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0D875A]"
                 >
                   <Send className="h-3.5 w-3.5" />
                   ส่ง

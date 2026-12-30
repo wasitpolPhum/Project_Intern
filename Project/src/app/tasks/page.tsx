@@ -28,6 +28,7 @@ const BOARD_COLUMNS: TaskStatus[] = [
   "In Progress",
   "Pending Review",
   "Revision Required",
+  "Blocked",
   "Completed",
 ];
 
@@ -141,7 +142,7 @@ function TaskBoardInner() {
 
           <button
             onClick={() => setCreateOpen(true)}
-            className="flex items-center gap-1.5 rounded-xl bg-[#1E3A8A] px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-800"
+            className="flex items-center gap-1.5 rounded-xl bg-[#109B68] px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-[#0D875A]"
           >
             <Plus className="h-4 w-4" />
             <span>สร้างงาน</span>
@@ -166,7 +167,7 @@ function TaskBoardInner() {
                   onClick={() => setView(v.id as typeof view)}
                   className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
                     active
-                      ? "bg-[#1E3A8A] text-white"
+                      ? "bg-[#109B68] text-white"
                       : "text-slate-600 hover:bg-slate-50"
                   }`}
                 >
@@ -335,7 +336,7 @@ function TaskBoardInner() {
                                     NEXT_STATUS_ACTION[task.status]!.next
                                   );
                                 }}
-                                className="rounded-md bg-blue-50 px-2 py-1 text-[11px] font-semibold text-[#1E3A8A] transition hover:bg-[#1E3A8A] hover:text-white"
+                                className="rounded-md bg-blue-50 px-2 py-1 text-[11px] font-semibold text-[#0D875A] transition hover:bg-[#109B68] hover:text-white"
                               >
                                 {NEXT_STATUS_ACTION[task.status]!.label} →
                               </button>
@@ -410,7 +411,7 @@ function TaskBoardInner() {
                         e.stopPropagation();
                         updateTaskStatus(task.id, NEXT_STATUS_ACTION[task.status]!.next);
                       }}
-                      className="rounded-lg bg-blue-50 px-2.5 py-1 text-xs font-semibold text-[#1E3A8A] transition hover:bg-[#1E3A8A] hover:text-white"
+                      className="rounded-lg bg-blue-50 px-2.5 py-1 text-xs font-semibold text-[#0D875A] transition hover:bg-[#109B68] hover:text-white"
                     >
                       {NEXT_STATUS_ACTION[task.status]!.label} →
                     </button>
@@ -461,7 +462,7 @@ function TaskBoardInner() {
                         }
                         className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-semibold"
                       >
-                        {[...BOARD_COLUMNS, "Blocked", "On Hold"].map((s) => (
+                        {[...BOARD_COLUMNS, "On Hold"].map((s) => (
                           <option key={s} value={s}>
                             {STATUS_LABEL_TH[s as TaskStatus]} ({s})
                           </option>

@@ -14,6 +14,7 @@ import {
   UserCheck,
   Wrench,
   HelpCircle,
+  Trash2,
   Users,
   X,
 } from "lucide-react";
@@ -45,8 +46,10 @@ function KnowledgeInner() {
     members,
     currentUser,
     addKnowledgeDoc,
+    deleteKnowledgeDoc,
     addProjectArchive,
     addDecisionLog,
+    deleteDecisionLog,
     createHandover,
     toggleHandoverChecklist,
     approveHandover,
@@ -378,17 +381,38 @@ function KnowledgeInner() {
                 </div>
               ) : (
                 <div className="space-y-5">
-                  <div>
-                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-[#0D875A]">
-                      {getCategoryIcon(activeDoc.category)}
-                      {activeDoc.category}
-                    </span>
-                    <h2 className="mt-2 text-xl font-extrabold text-slate-900">
-                      {activeDoc.title}
-                    </h2>
-                    <p className="mt-1 text-sm text-slate-500">
-                      {activeDoc.summary}
-                    </p>
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-[#0D875A]">
+                        {getCategoryIcon(activeDoc.category)}
+                        {activeDoc.category}
+                      </span>
+                      <h2 className="mt-2 text-xl font-extrabold text-slate-900">
+                        {activeDoc.title}
+                      </h2>
+                      <p className="mt-1 text-sm text-slate-500">
+                        {activeDoc.summary}
+                      </p>
+                    </div>
+                    {(currentUser.role === "Admin" ||
+                      activeDoc.authorId === currentUser.id) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (
+                            window.confirm(
+                              `ต้องการลบคู่มือ "${activeDoc.title}" ใช่หรือไม่?`
+                            )
+                          ) {
+                            deleteKnowledgeDoc(activeDoc.id);
+                          }
+                        }}
+                        title="ลบคู่มือนี้"
+                        className="rounded-xl border border-slate-200 p-2 text-slate-400 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    )}
                   </div>
 
                   {/* Governance Metadata Strip */}
@@ -552,12 +576,13 @@ function KnowledgeInner() {
                   <th className="px-4 py-3">ข้อสรุป</th>
                   <th className="px-4 py-3">ผู้อนุมัติ</th>
                   <th className="px-4 py-3">ทีม</th>
+                  <th className="px-4 py-3 text-right">จัดการ</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {filteredDecisions.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="px-4 py-12 text-center text-xs text-slate-400">
+                    <td colSpan={6} className="px-4 py-12 text-center text-xs text-slate-400">
                       ยังไม่มีบันทึกการตัดสินใจ — เก็บข้อสรุปสำคัญว่าตกลงอะไร เพราะอะไร และใครอนุมัติไว้ที่นี่
                     </td>
                   </tr>
@@ -565,6 +590,10 @@ function KnowledgeInner() {
                   filteredDecisions.map((d) => {
                     const approver = members.find((m) => m.id === d.approverId);
                     const dept = departments.find((dep) => dep.id === d.departmentId);
+                    const canDel =
+                      currentUser.role === "Admin" ||
+                      d.createdById === currentUser.id ||
+                      d.approverId === currentUser.id;
                     return (
                       <tr key={d.id} className="hover:bg-slate-50/70">
                         <td className="whitespace-nowrap px-4 py-3 text-xs font-semibold text-slate-500">
@@ -586,6 +615,26 @@ function KnowledgeInner() {
                         </td>
                         <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-500">
                           {dept?.name ?? "องค์กร"}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-right">
+                          {canDel && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (
+                                  window.confirm(
+                                    `ต้องการลบบันทึก "${d.topic}" ใช่หรือไม่?`
+                                  )
+                                ) {
+                                  deleteDecisionLog(d.id);
+                                }
+                              }}
+                              title="ลบรายการนี้"
+                              className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
                         </td>
                       </tr>
                     );

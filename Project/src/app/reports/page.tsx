@@ -114,7 +114,7 @@ export default function ReportsPage() {
                     title={`Created: ${m.created}`}
                   />
                   <div
-                    className="w-3.5 rounded-t-md bg-[#1E3A8A]"
+                    className="w-3.5 rounded-t-md bg-[#109B68]"
                     style={{ height: `${Math.min(100, m.completed * 2.5)}%` }}
                     title={`Completed: ${m.completed}`}
                   />
